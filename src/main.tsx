@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { installDesktopExternalLinks } from "./lib/desktopLinks";
+import { applyDesktopLayout } from "./lib/layout";
 import { hydrateLoadStorage } from "./lib/loadsDb";
 import { applyAppTheme, readAppTheme } from "./lib/theme";
 import "./index.css";
@@ -10,6 +11,7 @@ import "./theme-light.css";
 import "./theme-halloween.css";
 
 applyAppTheme(readAppTheme());
+applyDesktopLayout();
 installDesktopExternalLinks();
 
 const root = document.getElementById("root");
