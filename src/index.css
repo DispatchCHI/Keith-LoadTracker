@@ -4471,6 +4471,16 @@ body.app-ready .splash {
   font-size: 12px;
 }
 
+.drv-phone-link {
+  color: #1d4ed8;
+  text-decoration: none;
+}
+
+.drv-phone-link:hover,
+.drv-phone-link:focus-visible {
+  text-decoration: underline;
+}
+
 .drv-pay-icon {
   flex: 0 0 auto;
   margin: 0;

@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { CommodityTag } from "../components/CommodityTag";
+import { DriverPhoneLink } from "../components/DriverPhoneLink";
 import { DayPicker } from "../components/DayPicker";
 import { TimeOffEditRow, type TimeOffPatch } from "../components/TimeOffEditRow";
 import { LoadCreatorBadge, LoadEditedMark, LoadRow } from "../components/LoadRow";
@@ -134,16 +135,14 @@ export function SearchScreen({
       )
     : false;
   const years = selected ? yearsOfService(selected.hireDate, today) : null;
-  const identity = selected
+  const identityParts = selected
     ? [
         driverRosterYardLabel(selected.yard),
         years === null ? null : yearsOfServiceLabel(years),
-        selected.phone,
+        selected.phone ? ("phone" as const) : null,
         selected.assignedTruck ? `truck ${selected.assignedTruck}` : null,
-      ]
-        .filter(Boolean)
-        .join(" · ")
-    : "";
+      ].filter((part): part is string | "phone" => part != null)
+    : [];
 
   const find = () => {
     if (!digits) return;
@@ -299,7 +298,16 @@ export function SearchScreen({
                 {selected.truckNumber ? `${selected.truckNumber} ` : ""}
                 {selected.name}
               </h2>
-              {identity ? <p className="search-file-sub">{identity}</p> : null}
+              {identityParts.length ? (
+                <p className="search-file-sub">
+                  {identityParts.map((part, index) => (
+                    <span key={index}>
+                      {index ? " · " : null}
+                      {part === "phone" ? <DriverPhoneLink phone={selected.phone} /> : part}
+                    </span>
+                  ))}
+                </p>
+              ) : null}
             </div>
             {onVacation ? <span className="search-vac">Vac this week</span> : null}
           </div>

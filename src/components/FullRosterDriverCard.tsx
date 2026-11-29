@@ -9,6 +9,7 @@ import { payTierFromHireDate, payTierLabel } from "../lib/driverPay";
 import { formatPayCents, type WeekPay } from "../lib/loadPay";
 import { yearsOfService, yearsOfServiceLabel } from "../lib/rosterHireDate";
 import type { DriverAllotment } from "../lib/rosterAllotment";
+import { DriverPhoneLink } from "./DriverPhoneLink";
 
 type FullRosterDriverCardProps = {
   entry: DriverRosterEntry;
@@ -123,7 +124,11 @@ export function FullRosterDriverCard({
               </span>
             ) : null}
           </p>
-          {entry.phone ? <p className="drv-pay-phone">{entry.phone}</p> : null}
+          {entry.phone ? (
+            <p className="drv-pay-phone">
+              <DriverPhoneLink phone={entry.phone} />
+            </p>
+          ) : null}
         </div>
         {yos !== null ? (
           <span

@@ -12,6 +12,7 @@ import type { DriverAllotment } from "../lib/rosterAllotment";
 import type { DriverVacationLeft } from "../lib/driverVacation";
 import { notesForDriver } from "../lib/driverNotes";
 import { DRIVER_TYPE_LABELS, type DriverType } from "../lib/driverType";
+import { DriverPhoneLink } from "./DriverPhoneLink";
 import { RosterPersonName } from "./DriverTypeTag";
 import { useDriverNotes } from "../store/DriverNotesContext";
 import { formatMonthDayYear } from "../lib/chicagoDate";
@@ -459,7 +460,7 @@ function FullRosterRow({
           </select>
         </td>
         <td className="drv-tbl-c-phone" data-label="Phone">
-          {entry.phone ?? ""}
+          <DriverPhoneLink phone={entry.phone} />
         </td>
         <td className="drv-tbl-c-num" data-label="P-Day">
           <span
