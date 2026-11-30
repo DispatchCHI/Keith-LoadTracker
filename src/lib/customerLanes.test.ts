@@ -19,6 +19,7 @@ import {
   customersWithSpecialtyLanes,
   isSpecialtyBoardCommodity,
   upsertCustomerLane,
+  shouldSkipEmptyCustomerLanePull,
   type CustomerLaneStore,
 } from "./customerLanes";
 
@@ -565,5 +566,18 @@ describe("Medill seed lanes (Log Load regression)", () => {
     expect(customersWithRealLanes(store).some((n) => placesMatch(n, "LRS"))).toBe(
       false,
     );
+  });
+});
+
+describe("shouldSkipEmptyCustomerLanePull", () => {
+  it("skips a blank cloud pull when this desk has already seen lanes", () => {
+    expect(shouldSkipEmptyCustomerLanePull(0, 131)).toBe(true);
+    expect(shouldSkipEmptyCustomerLanePull(0, 1)).toBe(true);
+  });
+
+  it("allows a truly empty project and a normal pull with rows", () => {
+    expect(shouldSkipEmptyCustomerLanePull(0, 0)).toBe(false);
+    expect(shouldSkipEmptyCustomerLanePull(131, 131)).toBe(false);
+    expect(shouldSkipEmptyCustomerLanePull(130, 131)).toBe(false);
   });
 });

@@ -233,6 +233,18 @@ export function emptyCustomerLaneStore(): CustomerLaneStore {
   return { lanes: {} };
 }
 
+/**
+ * An empty cloud pull is not a board wipe when this desk has already
+ * seen lanes in Supabase. An unauthenticated or RLS-empty read returns
+ * the same [] as a truly empty table, and treating it as "every lane
+ * was deleted" will tombstone the local copy and then delete the cloud
+ * rows on the next signed-in refresh.
+ */
+export function shouldSkipEmptyCustomerLanePull(remoteLaneCount: number, seenRemoteCount: number): boolean {
+  return remoteLaneCount === 0 && seenRemoteCount > 0;
+}
+
+
 export function seedLaneId(customer: string, destination: string, commodity: string, effectiveDate: string): string {
   const slug = (s: string) =>
     normalizePlaceName(s).replace(/\s+/g, "-") || "stub";

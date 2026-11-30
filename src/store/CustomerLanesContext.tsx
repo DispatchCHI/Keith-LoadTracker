@@ -38,6 +38,7 @@ import {
   normalizePlaceName,
   readCustomerLanePersisted,
   reconcileCustomerLanes,
+  shouldSkipEmptyCustomerLanePull,
   removeCustomerByName,
   removeCustomerLane,
   renameCustomerLanes,
@@ -165,6 +166,11 @@ export function CustomerLanesProvider({ children }: { children: ReactNode }) {
   const pullRemote = useCallback(async (): Promise<CustomerLaneStore | null> => {
     const supabase = getSupabase();
     if (!supabase || !session) return null;
+    const { data: auth } = await supabase.auth.getSession();
+    if (!auth.session?.access_token) {
+      console.warn("customer_lanes pull skipped: no access token");
+      return null;
+    }
     const page = await fetchAllPaged<CustomerLaneRow>(async (from, to) => {
       const result = await supabase
         .from(CUSTOMER_LANES_TABLE)
@@ -213,6 +219,13 @@ export function CustomerLanesProvider({ children }: { children: ReactNode }) {
     if (!supabase) return;
     const remote = await pullRemote();
     if (!remote) {
+      await syncBrandOverrides();
+      return;
+    }
+    if (shouldSkipEmptyCustomerLanePull(Object.keys(remote.lanes).length, seenRef.current.size)) {
+      console.warn(
+        "customer_lanes pull was empty while this desk already has seen cloud lanes; skip reconcile so a failed or unauthenticated read cannot wipe the board",
+      );
       await syncBrandOverrides();
       return;
     }
