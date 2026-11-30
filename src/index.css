@@ -4473,12 +4473,6 @@ body.app-ready .splash {
 
 .drv-phone-link {
   color: #1d4ed8;
-  text-decoration: none;
-}
-
-.drv-phone-link:hover,
-.drv-phone-link:focus-visible {
-  text-decoration: underline;
 }
 
 .drv-pay-icon {

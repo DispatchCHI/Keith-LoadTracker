@@ -1,20 +1,29 @@
+import { useLayoutEffect, useRef } from "react";
 import { phoneToTelHref } from "../lib/phoneLink";
+import { attachClosedPhoneShadow } from "../lib/phoneLinkShadow";
 
 type DriverPhoneLinkProps = {
   phone: string | null | undefined;
   className?: string;
 };
 
-/** Plain tel: link. No click handler, so the browser / click-to-dial extension can handle it. */
+/**
+ * Plain tel: link kept inside a closed shadow root so RingCentral's
+ * click-to-dial content script cannot wrap or intercept it.
+ * No click handler / preventDefault — the inner <a href="tel:"> is what dials.
+ */
 export function DriverPhoneLink({ phone, className }: DriverPhoneLinkProps) {
   const text = typeof phone === "string" ? phone.trim() : "";
-  if (!text) return null;
   const href = phoneToTelHref(text);
+  const hostRef = useRef<HTMLSpanElement>(null);
+
+  useLayoutEffect(() => {
+    const host = hostRef.current;
+    if (!host || !text) return;
+    attachClosedPhoneShadow(host, text, href);
+  }, [text, href]);
+
+  if (!text) return null;
   const classes = ["drv-phone-link", className].filter(Boolean).join(" ");
-  if (!href) return <span className={classes}>{text}</span>;
-  return (
-    <a className={classes} href={href}>
-      {text}
-    </a>
-  );
+  return <span ref={hostRef} className={classes} title={text} />;
 }

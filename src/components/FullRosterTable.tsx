@@ -320,7 +320,7 @@ function FullRosterRow({
 
   const rowClick = (event: MouseEvent<HTMLTableRowElement>) => {
     const target = event.target as HTMLElement;
-    if (target.closest("button, input, select, a, label")) return;
+    if (target.closest("button, input, select, a, label, .drv-phone-link")) return;
     onToggle();
   };
 
