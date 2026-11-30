@@ -7,8 +7,17 @@ import { isIsoAfter } from "./isoTime";
 import { commodityRankLabel, tallyLabel } from "./commodity";
 import { safeSetItem } from "./localStorageSafe";
 
-export const CUSTOMER_LANES_STORE_KEY = "chitrader.load-tracker.customer-lanes.v1";
+/** Current persist key. v1 is read once for lanes only; its tombstones are dropped. */
+export const CUSTOMER_LANES_STORE_KEY = "chitrader.load-tracker.customer-lanes.v2";
+export const CUSTOMER_LANES_STORE_KEY_V1 = "chitrader.load-tracker.customer-lanes.v1";
 export const CUSTOMER_LANES_TABLE = "customer_lanes";
+
+/** Accidental board-wipe window (UTC). Matches the server-side insert trigger. */
+export const ACCIDENTAL_LANE_WIPE_DELETED_AT_START_MS = Date.parse("2026-11-30T20:27:00.000Z");
+export const ACCIDENTAL_LANE_WIPE_DELETED_AT_END_MS = Date.parse("2026-11-30T20:28:59.999Z");
+
+/** Skip a reconcile that would delete more than this many lanes in one pass. */
+export const MAX_CUSTOMER_LANE_RECONCILE_DELETES = 3;
 
 export const LANE_COMMODITIES = [
   "Yard Waste",
@@ -57,7 +66,7 @@ export type CustomerLaneStore = {
 };
 
 export type CustomerLanePersisted = {
-  version: 1;
+  version: 2;
   lanes: Record<string, CustomerLane>;
   seenRemoteIds: string[];
   seededAt: string | null;
@@ -244,6 +253,52 @@ export function shouldSkipEmptyCustomerLanePull(remoteLaneCount: number, seenRem
   return remoteLaneCount === 0 && seenRemoteCount > 0;
 }
 
+/** True when deleted_at falls in the 2026-11-30 20:27–20:28 UTC wipe window. */
+export function isAccidentalCustomerLaneWipeTombstone(deletedAt: string | null | undefined): boolean {
+  if (!deletedAt) return false;
+  const ms = Date.parse(deletedAt);
+  if (!Number.isFinite(ms)) return false;
+  return ms >= ACCIDENTAL_LANE_WIPE_DELETED_AT_START_MS && ms <= ACCIDENTAL_LANE_WIPE_DELETED_AT_END_MS;
+}
+
+/** Drop wipe-window tombstones. Ids with no time, or a time outside the window, are kept. */
+export function purgeAccidentalCustomerLaneWipeTombstones(
+  deletedLaneIds: Iterable<string>,
+  deletedLaneAt: Record<string, string> | undefined,
+): { deletedLaneIds: string[]; deletedLaneAt: Record<string, string> } {
+  const atIn = deletedLaneAt ?? {};
+  const keptAt: Record<string, string> = {};
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  for (const id of deletedLaneIds) {
+    if (!id || seen.has(id)) continue;
+    if (isAccidentalCustomerLaneWipeTombstone(atIn[id])) continue;
+    seen.add(id);
+    ids.push(id);
+    if (atIn[id]) keptAt[id] = atIn[id];
+  }
+  for (const [id, at] of Object.entries(atIn)) {
+    if (!id || seen.has(id)) continue;
+    if (isAccidentalCustomerLaneWipeTombstone(at)) continue;
+    seen.add(id);
+    ids.push(id);
+    keptAt[id] = at;
+  }
+  return { deletedLaneIds: ids, deletedLaneAt: keptAt };
+}
+
+export function purgeWipeTombstoneMap(
+  tombs: Record<string, string> | null | undefined,
+): Record<string, string> {
+  if (!tombs) return {};
+  const out: Record<string, string> = {};
+  for (const [id, at] of Object.entries(tombs)) {
+    if (!id || isAccidentalCustomerLaneWipeTombstone(at)) continue;
+    out[id] = at;
+  }
+  return out;
+}
+
 
 export function seedLaneId(customer: string, destination: string, commodity: string, effectiveDate: string): string {
   const slug = (s: string) =>
@@ -327,7 +382,7 @@ export function cleanCustomerLane(raw: unknown): CustomerLane | null {
 
 function emptyCustomerLanePersisted(): CustomerLanePersisted {
   return {
-    version: 1,
+    version: 2,
     lanes: {},
     seenRemoteIds: [],
     seededAt: null,
@@ -335,6 +390,29 @@ function emptyCustomerLanePersisted(): CustomerLanePersisted {
     deletedLaneIds: [],
     deletedLaneAt: {},
   };
+}
+
+function parsePersistedLanes(parsed: Partial<CustomerLanePersisted>): Record<string, CustomerLane> {
+  const lanes: Record<string, CustomerLane> = {};
+  if (parsed.lanes && typeof parsed.lanes === "object") {
+    for (const value of Object.values(parsed.lanes)) {
+      const cleaned = cleanCustomerLane(value);
+      if (cleaned) lanes[cleaned.id] = cleaned;
+    }
+  }
+  return lanes;
+}
+
+function parseDeletedCustomerNames(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return [
+    ...new Set(
+      raw
+        .filter((name): name is string => typeof name === "string")
+        .map((name) => normalizePlaceName(name))
+        .filter(Boolean),
+    ),
+  ];
 }
 
 export function parseDeletedLaneAt(raw: unknown): Record<string, string> {
@@ -355,31 +433,36 @@ function parseIdList(raw: unknown): string[] {
 
 export function readCustomerLanePersisted(): CustomerLanePersisted {
   try {
-    const raw = localStorage.getItem(CUSTOMER_LANES_STORE_KEY);
-    if (!raw) return emptyCustomerLanePersisted();
-    const parsed = JSON.parse(raw) as Partial<CustomerLanePersisted>;
-    const lanes: Record<string, CustomerLane> = {};
-    if (parsed.lanes && typeof parsed.lanes === "object") {
-      for (const value of Object.values(parsed.lanes)) {
-        const cleaned = cleanCustomerLane(value);
-        if (cleaned) lanes[cleaned.id] = cleaned;
-      }
+    const rawV2 = localStorage.getItem(CUSTOMER_LANES_STORE_KEY);
+    if (rawV2) {
+      const parsed = JSON.parse(rawV2) as Partial<CustomerLanePersisted>;
+      const purged = purgeAccidentalCustomerLaneWipeTombstones(
+        parseIdList(parsed.deletedLaneIds),
+        parseDeletedLaneAt(parsed.deletedLaneAt),
+      );
+      return {
+        version: 2,
+        lanes: parsePersistedLanes(parsed),
+        seenRemoteIds: parseIdList(parsed.seenRemoteIds),
+        seededAt: typeof parsed.seededAt === "string" ? parsed.seededAt : null,
+        deletedCustomerNames: parseDeletedCustomerNames(parsed.deletedCustomerNames),
+        deletedLaneIds: purged.deletedLaneIds,
+        deletedLaneAt: purged.deletedLaneAt,
+      };
     }
-    const seen = parseIdList(parsed.seenRemoteIds);
-    const deleted = Array.isArray(parsed.deletedCustomerNames)
-      ? parsed.deletedCustomerNames
-          .filter((name): name is string => typeof name === "string")
-          .map((name) => normalizePlaceName(name))
-          .filter(Boolean)
-      : [];
+    // One-time carry of lanes / seen ids from v1. Tombstones stay behind so
+    // a desk that recorded the 2026-11-30 wipe cannot replay them.
+    const rawV1 = localStorage.getItem(CUSTOMER_LANES_STORE_KEY_V1);
+    if (!rawV1) return emptyCustomerLanePersisted();
+    const parsed = JSON.parse(rawV1) as Partial<CustomerLanePersisted>;
     return {
-      version: 1,
-      lanes,
-      seenRemoteIds: seen,
+      version: 2,
+      lanes: parsePersistedLanes(parsed),
+      seenRemoteIds: parseIdList(parsed.seenRemoteIds),
       seededAt: typeof parsed.seededAt === "string" ? parsed.seededAt : null,
-      deletedCustomerNames: [...new Set(deleted)],
-      deletedLaneIds: parseIdList(parsed.deletedLaneIds),
-      deletedLaneAt: parseDeletedLaneAt(parsed.deletedLaneAt),
+      deletedCustomerNames: parseDeletedCustomerNames(parsed.deletedCustomerNames),
+      deletedLaneIds: [],
+      deletedLaneAt: {},
     };
   } catch {
     return emptyCustomerLanePersisted();
@@ -654,6 +737,11 @@ export type CustomerLaneReconcile = {
    * tombstone table is not there yet: fall back to this desk's own memory.
    */
   remoteTombstones?: Record<string, string> | null;
+  /**
+   * Lane ids the dispatcher deleted during this browser session. Only these
+   * are pushed to the cloud tombstone table — leftover local tombs are not.
+   */
+  sessionDeletedLaneIds?: Iterable<string>;
   /** Stamp for deletes this reconcile discovers. Defaults to now. */
   now?: string;
 };
@@ -682,14 +770,20 @@ export function reconcileCustomerLanes(input: CustomerLaneReconcile): {
     [...input.deletedCustomerNames].map((name) => normalizePlaceName(name)).filter(Boolean),
   );
   const seen = new Set(input.seenRemoteIds);
-  const remoteTombs = input.remoteTombstones ?? {};
+  const sessionDeleted = new Set(input.sessionDeletedLaneIds ?? []);
+  const localPurged = purgeAccidentalCustomerLaneWipeTombstones(
+    input.deletedLaneIds,
+    input.deletedLaneAt,
+  );
+  const remoteTombs = purgeWipeTombstoneMap(input.remoteTombstones);
   const customerGone = (lane: CustomerLane) =>
     deletedCustomers.has(normalizePlaceName(lane.customer));
 
   // id -> delete time; null = legacy local delete with no time.
   const tombs = new Map<string, string | null>();
-  for (const id of input.deletedLaneIds) tombs.set(id, input.deletedLaneAt?.[id] ?? null);
+  for (const id of localPurged.deletedLaneIds) tombs.set(id, localPurged.deletedLaneAt[id] ?? null);
   for (const [id, at] of Object.entries(remoteTombs)) {
+    if (isAccidentalCustomerLaneWipeTombstone(at)) continue;
     const mine = tombs.get(id);
     if (mine == null || isIsoAfter(at, mine)) tombs.set(id, at);
   }
@@ -741,6 +835,28 @@ export function reconcileCustomerLanes(input: CustomerLaneReconcile): {
     }
   }
 
+  const vanishedDiscoveries = [...tombs.entries()]
+    .filter(([id, at]) => at === now && !localPurged.deletedLaneAt[id] && !remoteTombs[id] && !sessionDeleted.has(id))
+    .map(([id]) => id);
+  if (vanishedDiscoveries.length > MAX_CUSTOMER_LANE_RECONCILE_DELETES) {
+    console.warn(
+      `customer_lanes reconcile would tombstone ${vanishedDiscoveries.length} missing lanes in one pass; skip`,
+    );
+    for (const id of vanishedDiscoveries) tombs.delete(id);
+  }
+
+  if (deleteIds.length > MAX_CUSTOMER_LANE_RECONCILE_DELETES) {
+    console.warn(
+      `customer_lanes reconcile would delete ${deleteIds.length} lanes in one pass; skip`,
+    );
+    for (const id of deleteIds) {
+      const remoteLane = input.remote.lanes[id];
+      if (remoteLane) lanes[id] = remoteLane;
+      if (!sessionDeleted.has(id)) tombs.delete(id);
+    }
+    deleteIds.length = 0;
+  }
+
   const beforeSeed = new Set(Object.keys(lanes));
   const seeded = mergeSeededLanes({ lanes }, undefined, deletedCustomers, tombs.keys());
   for (const lane of Object.values(seeded.lanes)) {
@@ -750,12 +866,22 @@ export function reconcileCustomerLanes(input: CustomerLaneReconcile): {
 
   const deletedLaneAt: Record<string, string> = {};
   const tombstonesToPush: Record<string, string> = {};
-  for (const [id, at] of tombs) {
+  for (const [id, at] of [...tombs.entries()]) {
+    if (isAccidentalCustomerLaneWipeTombstone(at)) {
+      tombs.delete(id);
+      continue;
+    }
     // Legacy deletes get a real time the first time they are shared.
     const stamped = at ?? now;
     deletedLaneAt[id] = stamped;
     const remoteAt = remoteTombs[id];
-    if (input.remoteTombstones !== null && (!remoteAt || isIsoAfter(stamped, remoteAt))) {
+    // Only push tombs for deletes the dispatcher made in this session.
+    if (
+      sessionDeleted.has(id) &&
+      !isAccidentalCustomerLaneWipeTombstone(stamped) &&
+      input.remoteTombstones !== null &&
+      (!remoteAt || isIsoAfter(stamped, remoteAt))
+    ) {
       tombstonesToPush[id] = stamped;
     }
   }

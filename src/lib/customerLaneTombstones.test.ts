@@ -79,13 +79,13 @@ describe("built-in lane deletes are shared across desks", () => {
     expect(result.lanes[id]).toBeTruthy();
   });
 
-  it("shares this desk's legacy deletes with the cloud the first time", () => {
+  it("does not push leftover local tombstones unless deleted in this session", () => {
     const id = willow();
     const fresh = seededCustomerLaneStore();
     const local: CustomerLaneStore = { lanes: { ...fresh.lanes } };
     delete local.lanes[id];
     const remote: CustomerLaneStore = { lanes: { ...local.lanes } };
-    const result = reconcileCustomerLanes({
+    const leftover = reconcileCustomerLanes({
       local,
       remote,
       seenRemoteIds: Object.keys(remote.lanes),
@@ -94,9 +94,21 @@ describe("built-in lane deletes are shared across desks", () => {
       remoteTombstones: {},
       now: "2026-10-09T22:40:00.000Z",
     });
-    expect(result.tombstonesToPush).toEqual({ [id]: "2026-10-09T22:40:00.000Z" });
-    expect(result.deletedLaneAt[id]).toBe("2026-10-09T22:40:00.000Z");
-    expect(result.upload.some((lane) => lane.id === id)).toBe(false);
+    expect(leftover.tombstonesToPush).toEqual({});
+    expect(leftover.deletedLaneAt[id]).toBe("2026-10-09T22:40:00.000Z");
+    expect(leftover.upload.some((lane) => lane.id === id)).toBe(false);
+
+    const session = reconcileCustomerLanes({
+      local,
+      remote,
+      seenRemoteIds: Object.keys(remote.lanes),
+      deletedCustomerNames: [],
+      deletedLaneIds: [id],
+      remoteTombstones: {},
+      sessionDeletedLaneIds: [id],
+      now: "2026-10-09T22:40:00.000Z",
+    });
+    expect(session.tombstonesToPush).toEqual({ [id]: "2026-10-09T22:40:00.000Z" });
   });
 
   it("a legacy delete still beats an untouched built-in but not a later save", () => {

@@ -33,6 +33,7 @@ import {
 } from "../lib/stationTruckPoolCloud";
 import {
   CUSTOMER_LANES_TABLE,
+  MAX_CUSTOMER_LANE_RECONCILE_DELETES,
   customerLaneToRow,
   mergeSeededLanes,
   normalizePlaceName,
@@ -87,6 +88,8 @@ export function CustomerLanesProvider({ children }: { children: ReactNode }) {
   const deletedLaneAtRef = useRef<Record<string, string>>(
     readCustomerLanePersisted().deletedLaneAt ?? {},
   );
+  /** Lane ids deleted by the dispatcher on this desk during this session. */
+  const sessionDeletedLaneIdsRef = useRef<Set<string>>(new Set());
   const [store, setStore] = useState<CustomerLaneStore>(() => {
     const persisted = readCustomerLanePersisted();
     deletedCustomersRef.current = new Set(persisted.deletedCustomerNames);
@@ -119,7 +122,7 @@ export function CustomerLanesProvider({ children }: { children: ReactNode }) {
       deletedLanesRef.current,
     );
     writeCustomerLanePersisted({
-      version: 1,
+      version: 2,
       lanes: seeded.lanes,
       seenRemoteIds: persisted.seenRemoteIds,
       seededAt: persisted.seededAt ?? new Date().toISOString(),
@@ -135,7 +138,7 @@ export function CustomerLanesProvider({ children }: { children: ReactNode }) {
 
   const persistLocal = useCallback((next: CustomerLaneStore) => {
     const snapshot: CustomerLanePersisted = {
-      version: 1,
+      version: 2,
       lanes: next.lanes,
       seenRemoteIds: [...seenRef.current],
       seededAt: readCustomerLanePersisted().seededAt,
@@ -205,12 +208,25 @@ export function CustomerLanesProvider({ children }: { children: ReactNode }) {
     [session, user?.id],
   );
 
-  const cloudDelete = useCallback(async (ids: string[]) => {
-    if (!ids.length) return;
+  const cloudDelete = useCallback(async (ids: string[], opts?: { chunk?: boolean }) => {
+    const unique = [...new Set(ids.filter(Boolean))];
+    if (!unique.length) return;
+    // Reconcile must never issue a mass delete; user-driven deletes may be
+    // chunked so a whole-customer remove still works under the 3-row trigger.
+    if (!opts?.chunk && unique.length > MAX_CUSTOMER_LANE_RECONCILE_DELETES) {
+      console.warn(
+        `customer_lanes refusing to delete ${unique.length} lanes in one pass`,
+      );
+      return;
+    }
     const supabase = getSupabase();
     if (!supabase) return;
-    const { error } = await supabase.from(CUSTOMER_LANES_TABLE).delete().in("id", ids);
-    if (error) console.warn("customer_lanes delete failed", error.message);
+    const size = opts?.chunk ? MAX_CUSTOMER_LANE_RECONCILE_DELETES : unique.length;
+    for (let i = 0; i < unique.length; i += size) {
+      const batch = unique.slice(i, i + size);
+      const { error } = await supabase.from(CUSTOMER_LANES_TABLE).delete().in("id", batch);
+      if (error) console.warn("customer_lanes delete failed", error.message);
+    }
   }, []);
 
   const refreshInner = useCallback(async () => {
@@ -244,6 +260,7 @@ export function CustomerLanesProvider({ children }: { children: ReactNode }) {
       deletedLaneIds: deletedLanesRef.current,
       deletedLaneAt: deletedLaneAtRef.current,
       remoteTombstones: tombPull.tombstones,
+      sessionDeletedLaneIds: sessionDeletedLaneIdsRef.current,
     });
     deletedLanesRef.current = new Set(reconciled.deletedLaneIds);
     deletedLaneAtRef.current = reconciled.deletedLaneAt;
@@ -259,7 +276,13 @@ export function CustomerLanesProvider({ children }: { children: ReactNode }) {
         ...upload.filter((lane) => deletedLanesRef.current.has(lane.id)).map((lane) => lane.id),
       ]),
     ];
-    if (deleteIds.length) await cloudDelete(deleteIds);
+    if (deleteIds.length > MAX_CUSTOMER_LANE_RECONCILE_DELETES) {
+      console.warn(
+        `customer_lanes reconcile would delete ${deleteIds.length} lanes in one pass; skip cloud delete`,
+      );
+    } else if (deleteIds.length) {
+      await cloudDelete(deleteIds);
+    }
     if (tombPull.tombstones) {
       await pushLaneTombstones(supabase, reconciled.tombstonesToPush, user?.id ?? null);
     }
@@ -273,6 +296,7 @@ export function CustomerLanesProvider({ children }: { children: ReactNode }) {
       for (const id of ids) {
         deletedLanesRef.current.add(id);
         deletedLaneAtRef.current[id] = at;
+        sessionDeletedLaneIdsRef.current.add(id);
         stamped[id] = at;
       }
       const supabase = getSupabase();
@@ -383,7 +407,7 @@ export function CustomerLanesProvider({ children }: { children: ReactNode }) {
       clearCustomerBrandOverride(name);
       persistLocal(result.store);
       flushCustomerBrandOverrides();
-      if (cloud && result.removedIds.length) void cloudDelete(result.removedIds);
+      if (cloud && result.removedIds.length) void cloudDelete(result.removedIds, { chunk: true });
     },
     [cloud, cloudDelete, persistLocal, shareLaneDeletes],
   );

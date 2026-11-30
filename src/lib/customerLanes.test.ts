@@ -20,6 +20,13 @@ import {
   isSpecialtyBoardCommodity,
   upsertCustomerLane,
   shouldSkipEmptyCustomerLanePull,
+  isAccidentalCustomerLaneWipeTombstone,
+  purgeAccidentalCustomerLaneWipeTombstones,
+  MAX_CUSTOMER_LANE_RECONCILE_DELETES,
+  CUSTOMER_LANES_STORE_KEY,
+  CUSTOMER_LANES_STORE_KEY_V1,
+  readCustomerLanePersisted,
+  writeCustomerLanePersisted,
   type CustomerLaneStore,
 } from "./customerLanes";
 
@@ -579,5 +586,127 @@ describe("shouldSkipEmptyCustomerLanePull", () => {
     expect(shouldSkipEmptyCustomerLanePull(0, 0)).toBe(false);
     expect(shouldSkipEmptyCustomerLanePull(131, 131)).toBe(false);
     expect(shouldSkipEmptyCustomerLanePull(130, 131)).toBe(false);
+  });
+});
+
+describe("accidental customer-lane wipe tombstones", () => {
+  it("recognizes the 2026-11-30 20:27 UTC wipe window", () => {
+    expect(isAccidentalCustomerLaneWipeTombstone("2026-11-30 20:27:47.52+00")).toBe(true);
+    expect(isAccidentalCustomerLaneWipeTombstone("2026-11-30T20:27:47.520+00:00")).toBe(true);
+    expect(isAccidentalCustomerLaneWipeTombstone("2026-11-30T20:27:00.000Z")).toBe(true);
+    expect(isAccidentalCustomerLaneWipeTombstone("2026-11-30T20:28:59.999Z")).toBe(true);
+    expect(isAccidentalCustomerLaneWipeTombstone("2026-11-30T20:26:59.999Z")).toBe(false);
+    expect(isAccidentalCustomerLaneWipeTombstone("2026-11-30T20:29:00.000Z")).toBe(false);
+    expect(isAccidentalCustomerLaneWipeTombstone("2026-10-09T22:40:00.000Z")).toBe(false);
+    expect(isAccidentalCustomerLaneWipeTombstone(undefined)).toBe(false);
+  });
+
+  it("purges wipe-window tombs and keeps October ones", () => {
+    const purged = purgeAccidentalCustomerLaneWipeTombstones(
+      ["keep-oct", "wipe-1", "wipe-2"],
+      {
+        "keep-oct": "2026-10-09T12:00:00.000Z",
+        "wipe-1": "2026-11-30 20:27:47.52+00",
+        "wipe-2": "2026-11-30T20:27:47.520Z",
+      },
+    );
+    expect(purged.deletedLaneIds).toEqual(["keep-oct"]);
+    expect(purged.deletedLaneAt).toEqual({ "keep-oct": "2026-10-09T12:00:00.000Z" });
+  });
+
+  it("ignores wipe-window remote tombs so they cannot delete restored lanes", () => {
+    const id = seedLaneId("Medill", "Willow Ranch", "Yard Waste", "2021-01-01");
+    const fresh = seededCustomerLaneStore();
+    const result = reconcileCustomerLanes({
+      local: fresh,
+      remote: { lanes: { ...fresh.lanes } },
+      seenRemoteIds: Object.keys(fresh.lanes),
+      deletedCustomerNames: [],
+      deletedLaneIds: [id],
+      deletedLaneAt: { [id]: "2026-11-30T20:27:47.520Z" },
+      remoteTombstones: { [id]: "2026-11-30 20:27:47.52+00" },
+    });
+    expect(result.deleteIds).not.toContain(id);
+    expect(result.lanes[id]).toBeTruthy();
+    expect(result.deletedLaneIds).not.toContain(id);
+    expect(result.tombstonesToPush).toEqual({});
+  });
+
+  it("refuses a reconcile that would delete more than a few lanes in one pass", () => {
+    const fresh = seededCustomerLaneStore();
+    const ids = Object.keys(fresh.lanes);
+    expect(ids.length).toBeGreaterThan(MAX_CUSTOMER_LANE_RECONCILE_DELETES);
+    const tombs: Record<string, string> = {};
+    for (const id of ids) tombs[id] = "2026-10-09T12:00:00.000Z";
+    const result = reconcileCustomerLanes({
+      local: { lanes: {} },
+      remote: fresh,
+      seenRemoteIds: ids,
+      deletedCustomerNames: [],
+      deletedLaneIds: ids,
+      deletedLaneAt: tombs,
+      remoteTombstones: {},
+    });
+    expect(result.deleteIds).toEqual([]);
+    for (const id of ids) expect(result.lanes[id]).toBeTruthy();
+    expect(result.tombstonesToPush).toEqual({});
+  });
+
+  it("still deletes a single tombstoned lane", () => {
+    const id = seedLaneId("Medill", "Willow Ranch", "Yard Waste", "2021-01-01");
+    const fresh = seededCustomerLaneStore();
+    const result = reconcileCustomerLanes({
+      local: { lanes: {} },
+      remote: fresh,
+      seenRemoteIds: [id],
+      deletedCustomerNames: [],
+      deletedLaneIds: [id],
+      deletedLaneAt: { [id]: "2026-10-09T12:00:00.000Z" },
+      remoteTombstones: {},
+      sessionDeletedLaneIds: [id],
+    });
+    expect(result.deleteIds).toContain(id);
+    expect(result.lanes[id]).toBeUndefined();
+    expect(result.tombstonesToPush[id]).toBe("2026-10-09T12:00:00.000Z");
+  });
+});
+
+describe("customer lane persist key v2", () => {
+  it("discards v1 tombstones on load but keeps lanes and seen ids", () => {
+    const memory = new Map<string, string>();
+    const store = {
+      clear() { memory.clear(); },
+      getItem(key: string) { return memory.has(key) ? memory.get(key)! : null; },
+      setItem(key: string, value: string) { memory.set(key, value); },
+      removeItem(key: string) { memory.delete(key); },
+    };
+    Object.defineProperty(globalThis, "localStorage", { value: store, configurable: true });
+    store.clear();
+    const id = seedLaneId("Medill", "Willow Ranch", "Yard Waste", "2021-01-01");
+    const fresh = seededCustomerLaneStore();
+    store.setItem(
+      CUSTOMER_LANES_STORE_KEY_V1,
+      JSON.stringify({
+        version: 1,
+        lanes: { [id]: fresh.lanes[id] },
+        seenRemoteIds: [id],
+        seededAt: "2026-09-16T12:00:00.000Z",
+        deletedCustomerNames: [],
+        deletedLaneIds: [id, "wipe-x"],
+        deletedLaneAt: {
+          [id]: "2026-11-30T20:27:47.520Z",
+          "wipe-x": "2026-11-30 20:27:47.52+00",
+        },
+      }),
+    );
+    const read = readCustomerLanePersisted();
+    expect(CUSTOMER_LANES_STORE_KEY).toBe("chitrader.load-tracker.customer-lanes.v2");
+    expect(read.lanes[id]).toBeTruthy();
+    expect(read.seenRemoteIds).toEqual([id]);
+    expect(read.deletedLaneIds).toEqual([]);
+    expect(read.deletedLaneAt).toEqual({});
+    writeCustomerLanePersisted(read);
+    expect(store.getItem(CUSTOMER_LANES_STORE_KEY)).toBeTruthy();
+    store.clear();
   });
 });
