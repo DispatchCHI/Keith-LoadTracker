@@ -386,7 +386,8 @@
 }
 
 /* Truck boxes sit in the card's existing box. 107px is the measured desktop height. */
-.yard-side .tally-chip-dual.has-truck-pool {
+.yard-side .tally-chip-dual.has-truck-pool,
+.yard-side .tally-chip.has-truck-pool {
   height: 107px;
   overflow: hidden;
 }
@@ -396,7 +397,8 @@
   min-width: 0;
 }
 
-.yard-side .tally-chip-dual.has-truck-pool .tally-truck-body {
+.yard-side .tally-chip-dual.has-truck-pool .tally-truck-body,
+.yard-side .tally-chip.has-truck-pool .tally-truck-body {
   display: flex;
   align-items: stretch;
   gap: 6px;
@@ -447,7 +449,7 @@
   width: 104px;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  grid-template-rows: repeat(5, minmax(0, 1fr));
+  grid-template-rows: repeat(var(--truck-grid-rows, 5), minmax(0, 1fr));
   gap: 2px 3px;
   min-height: 0;
 }

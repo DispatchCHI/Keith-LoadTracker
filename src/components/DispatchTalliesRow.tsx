@@ -13,10 +13,10 @@ import {
   scheduleStationTruckSave,
   selectTruckInputText,
   stationTruckPoolEnabled,
+  stationTruckSlotCount,
   subscribeStationTruckPool,
   truckInputMouseUp,
   truckSlotFilled,
-  STATION_TRUCK_SLOT_COUNT,
 } from "../lib/stationTruckPool";
 import { sanitizeTruck, TRUCK_MAX_LENGTH } from "../lib/truck";
 import { useDispatchTallies } from "../store/DispatchTalliesContext";
@@ -106,6 +106,7 @@ export function TallyChip({
   onStepDown,
   onStepUp,
   onRemove,
+  truckStation,
 }: {
   label: string;
   value: number;
@@ -115,10 +116,13 @@ export function TallyChip({
   onStepUp: () => void;
   /** Added counters only: small × that asks before removing the card. */
   onRemove?: () => void;
+  /** When set and enabled, show that station's truck-number boxes beside the counter. */
+  truckStation?: string;
 }) {
   const [confirmRemove, setConfirmRemove] = useState(false);
-  return (
-    <div className="tally-chip">
+  const trucks = Boolean(truckStation && stationTruckPoolEnabled(truckStation));
+  const body = (
+    <>
       {onRemove ? (
         <div className="tally-chip-head">
           <span className="tally-chip-label">{label}</span>
@@ -163,11 +167,24 @@ export function TallyChip({
         onStepUp={onStepUp}
       />
       {sub ? <span className="tally-chip-sub">{sub}</span> : null}
+    </>
+  );
+  return (
+    <div className={trucks ? "tally-chip has-truck-pool" : "tally-chip"}>
+      {trucks && truckStation ? (
+        <div className="tally-truck-body">
+          <div className="tally-truck-copy">{body}</div>
+          <StationTruckGrid station={truckStation} />
+        </div>
+      ) : (
+        body
+      )}
     </div>
   );
 }
 
 function StationTruckGrid({ station }: { station: string }) {
+  const slotCount = stationTruckSlotCount(station);
   const [slots, setSlots] = useState(() => readStationTruckSlots(station));
   const slotsRef = useRef(slots);
   slotsRef.current = slots;
@@ -175,7 +192,7 @@ function StationTruckGrid({ station }: { station: string }) {
   const focusFirst = useRef(false);
   const selectArm = useRef(disarmTruckInputSelect());
   const focusedIndex = useRef<number | null>(null);
-  const dirty = useRef<boolean[]>(Array.from({ length: STATION_TRUCK_SLOT_COUNT }, () => false));
+  const dirty = useRef<boolean[]>(Array.from({ length: slotCount }, () => false));
 
   useEffect(() => {
     return subscribeStationTruckPool(() => {
@@ -224,7 +241,7 @@ function StationTruckGrid({ station }: { station: string }) {
   const clearAll = () => {
     dirty.current.fill(false);
     focusedIndex.current = null;
-    slotsRef.current = emptyTruckSlots();
+    slotsRef.current = emptyTruckSlots(slotCount);
     const empty = clearStationTruckSlots(station);
     slotsRef.current = empty;
     focusFirst.current = true;
@@ -241,13 +258,18 @@ function StationTruckGrid({ station }: { station: string }) {
   };
 
   return (
-    <div className="station-truck-grid" role="group" aria-label={`Trucks for ${station}`}>
+    <div
+      className="station-truck-grid"
+      style={{ ["--truck-grid-rows" as string]: String(Math.ceil(slotCount / 2)) }}
+      role="group"
+      aria-label={`Trucks for ${station}`}
+    >
       {filled ? (
         <button type="button" className="station-truck-clear" onClick={clearAll}>
           Clear
         </button>
       ) : null}
-      {Array.from({ length: STATION_TRUCK_SLOT_COUNT }, (_, index) => {
+      {Array.from({ length: slotCount }, (_, index) => {
         const value = slots[index] ?? "";
         return (
           <div className="station-truck-cell" key={index}>
@@ -425,6 +447,7 @@ export function DispatchTalliesRow({
       />
       <TallyChip
         label="Evanston Asking"
+        truckStation="Evanston"
         value={tallies.evanstonAsking}
         sub={`${evanstonDispatchedToday} dispatched today`}
         onSet={(n) => void setEvanstonAsking(date, n)}

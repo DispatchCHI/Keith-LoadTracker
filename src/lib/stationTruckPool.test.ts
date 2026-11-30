@@ -18,8 +18,10 @@ import {
   saveStationTruckSlotsNow,
   scheduleStationTruckSave,
   selectTruckInputText,
+  emptyTruckSlots,
   stationTruckPoolEnabled,
   stationTruckPoolWinner,
+  stationTruckSlotCount,
   STATION_TRUCK_SLOT_COUNT,
 } from "./stationTruckPool";
 import {
@@ -102,11 +104,38 @@ describe("station truck box focus", () => {
     expect(mergeTruckSlotsKeepingDraft(draft, incoming, [])[0]).toBe("REMOTE");
   });
 
-  it("enables Batavia by station key, not by card position", () => {
+  it("enables Batavia and Evanston by station key, not by card position", () => {
     expect(stationTruckPoolEnabled("Batavia")).toBe(true);
     expect(stationTruckPoolEnabled("  batavia ")).toBe(true);
-    expect(stationTruckPoolEnabled("Evanston")).toBe(false);
+    expect(stationTruckPoolEnabled("Evanston")).toBe(true);
+    expect(stationTruckPoolEnabled("Evanston Asking")).toBe(false);
     expect(stationTruckPoolEnabled("Hooker Street")).toBe(false);
+  });
+
+  it("gives Evanston eight boxes and leaves Batavia at ten", () => {
+    expect(stationTruckSlotCount("Batavia")).toBe(STATION_TRUCK_SLOT_COUNT);
+    expect(stationTruckSlotCount("Evanston")).toBe(8);
+    expect(emptyTruckSlots(stationTruckSlotCount("Evanston"))).toHaveLength(8);
+
+    saveStationTruckSlotsNow("batavia", normalizeTruckSlots(["207", "214"]));
+    saveStationTruckSlotsNow("evanston", normalizeTruckSlots(["418", "422"], 8));
+
+    const batavia = readStationTruckSlots("batavia");
+    const evanston = readStationTruckSlots("evanston");
+    expect(batavia).toHaveLength(10);
+    expect(batavia.slice(0, 2)).toEqual(["207", "214"]);
+    expect(evanston).toHaveLength(8);
+    expect(evanston.slice(0, 2)).toEqual(["418", "422"]);
+    expect(evanston[7]).toBe("");
+
+    applyStationTruckPoolRemote(
+      { batavia: ["207", "214"], evanston: ["101", "102", "extra-ignored"] },
+      "2026-11-30T20:00:00.000Z",
+    );
+    expect(readStationTruckSlots("batavia")).toHaveLength(10);
+    expect(readStationTruckSlots("batavia").slice(0, 2)).toEqual(["207", "214"]);
+    expect(readStationTruckSlots("evanston")).toHaveLength(8);
+    expect(readStationTruckSlots("evanston").slice(0, 2)).toEqual(["101", "102"]);
   });
 });
 

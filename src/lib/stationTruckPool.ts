@@ -1,21 +1,26 @@
 /**
  * Trucks a dispatcher has marked available for a transfer station.
- * One crew-wide list per station (not per day). Batavia is the only
- * station turned on; the pool is keyed by stationOrderKey so another
- * station can be added without a schema change.
+ * One crew-wide list per station (not per day). The pool is keyed by
+ * stationOrderKey so a station can be added without a schema change.
+ * Batavia has 10 boxes; Evanston has 8.
  */
 
 import { sanitizeTruck } from "./truck";
 import { stationOrderKey } from "./transferStationOrder";
 
+/** Default / Batavia box count. Prefer stationTruckSlotCount(station). */
 export const STATION_TRUCK_SLOT_COUNT = 10;
+
+/** Stations whose Today card shows truck boxes, and how many boxes each gets. */
+const STATION_TRUCK_SLOT_COUNTS: Readonly<Record<string, number>> = {
+  batavia: 10,
+  evanston: 8,
+};
+
 export const STATION_TRUCK_POOL_KEY = "chitrader.load-tracker.station-truck-pool.v1";
 export const STATION_TRUCK_POOL_META_KEY = "chitrader.load-tracker.station-truck-pool.meta.v1";
 export const STATION_TRUCK_POOL_EVENT = "klt-station-truck-pool";
 export const STATION_TRUCK_POOL_FLUSH_EVENT = "klt-station-truck-pool-flush";
-
-/** Stations whose Today card shows the truck boxes. Keys, not labels. */
-const ENABLED_STATION_KEYS = new Set(["batavia"]);
 
 export type StationTruckPool = Record<string, string[]>;
 
@@ -29,20 +34,26 @@ let cached: StoredPool | null = null;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingSave: { key: string; slots: string[] } | null = null;
 
+export function stationTruckSlotCount(labelOrKey: string): number {
+  const key = stationOrderKey(labelOrKey);
+  return STATION_TRUCK_SLOT_COUNTS[key] ?? STATION_TRUCK_SLOT_COUNT;
+}
+
 export function stationTruckPoolEnabled(labelOrKey: string): boolean {
   const key = stationOrderKey(labelOrKey);
-  return key.length > 0 && ENABLED_STATION_KEYS.has(key);
+  return key.length > 0 && Object.prototype.hasOwnProperty.call(STATION_TRUCK_SLOT_COUNTS, key);
 }
 
-export function emptyTruckSlots(): string[] {
-  return Array.from({ length: STATION_TRUCK_SLOT_COUNT }, () => "");
+export function emptyTruckSlots(count = STATION_TRUCK_SLOT_COUNT): string[] {
+  const n = Number.isFinite(count) && count > 0 ? Math.floor(count) : STATION_TRUCK_SLOT_COUNT;
+  return Array.from({ length: n }, () => "");
 }
 
-/** Ten sanitized truck numbers. Blank boxes stay blank so they stay "empty". */
-export function normalizeTruckSlots(raw: unknown): string[] {
-  const out = emptyTruckSlots();
+/** Sanitized truck numbers padded or trimmed to `count`. Blank boxes stay blank. */
+export function normalizeTruckSlots(raw: unknown, count = STATION_TRUCK_SLOT_COUNT): string[] {
+  const out = emptyTruckSlots(count);
   if (!Array.isArray(raw)) return out;
-  for (let i = 0; i < STATION_TRUCK_SLOT_COUNT; i++) {
+  for (let i = 0; i < out.length; i++) {
     const value = raw[i];
     out[i] = typeof value === "string" ? sanitizeTruck(value) : "";
   }
@@ -55,7 +66,7 @@ export function normalizeStationTruckPool(raw: unknown): StationTruckPool {
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
     const station = stationOrderKey(key);
     if (!station) continue;
-    out[station] = normalizeTruckSlots(value);
+    out[station] = normalizeTruckSlots(value, stationTruckSlotCount(station));
   }
   return out;
 }
@@ -171,7 +182,7 @@ export function readStationTruckPoolUpdatedAt(): string {
 
 export function readStationTruckSlots(labelOrKey: string): string[] {
   const key = stationOrderKey(labelOrKey);
-  return readStationTruckPool()[key] ?? emptyTruckSlots();
+  return readStationTruckPool()[key] ?? emptyTruckSlots(stationTruckSlotCount(key));
 }
 
 /** Replace the local crew pool from a cloud row. Does not push. */
@@ -204,7 +215,7 @@ export function stationTruckPoolWinner(
 function commitSlots(stationKey: string, slots: readonly string[]): void {
   const key = stationOrderKey(stationKey);
   if (!key) return;
-  const next = { ...readStationTruckPool(), [key]: normalizeTruckSlots(slots) };
+  const next = { ...readStationTruckPool(), [key]: normalizeTruckSlots(slots, stationTruckSlotCount(key)) };
   writeStored(next, new Date().toISOString(), true);
 }
 
@@ -218,7 +229,7 @@ function cancelScheduledSave(): void {
 
 /** Blank one box. Other boxes are left as they are. */
 export function clearStationTruckSlotAt(slots: readonly string[], index: number): string[] {
-  const next = normalizeTruckSlots(slots);
+  const next = normalizeTruckSlots(slots, slots.length || STATION_TRUCK_SLOT_COUNT);
   if (index >= 0 && index < next.length) next[index] = "";
   return next;
 }
@@ -267,8 +278,9 @@ export function mergeTruckSlotsKeepingDraft(
   incoming: readonly string[],
   keep: readonly number[],
 ): string[] {
-  const next = normalizeTruckSlots(incoming);
-  const local = normalizeTruckSlots(draft);
+  const count = incoming.length || draft.length || STATION_TRUCK_SLOT_COUNT;
+  const next = normalizeTruckSlots(incoming, count);
+  const local = normalizeTruckSlots(draft, count);
   for (const index of keep) {
     if (index >= 0 && index < next.length) next[index] = local[index] ?? "";
   }
@@ -277,22 +289,22 @@ export function mergeTruckSlotsKeepingDraft(
 
 /**
  * Write these boxes now and drop any save still waiting. An empty list is a
- * real crew row (ten blanks plus a new stamp), not missing data.
+ * real crew row (the station's blank boxes plus a new stamp), not missing data.
  */
 export function saveStationTruckSlotsNow(labelOrKey: string, slots: readonly string[]): string[] {
   cancelScheduledSave();
-  const normalized = normalizeTruckSlots(slots);
+  const normalized = normalizeTruckSlots(slots, stationTruckSlotCount(labelOrKey));
   commitSlots(labelOrKey, normalized);
   return readStationTruckSlots(labelOrKey);
 }
 
 /**
- * Wipe one station's boxes now. The ten blanks stay on the crew row with a
+ * Wipe one station's boxes now. The blanks stay on the crew row with a
  * new stamp so an older filled cloud copy cannot fill them back in.
  * A save that was still waiting (typed trucks not yet flushed) is dropped.
  */
 export function clearStationTruckSlots(labelOrKey: string): string[] {
-  return saveStationTruckSlotsNow(labelOrKey, emptyTruckSlots());
+  return saveStationTruckSlotsNow(labelOrKey, emptyTruckSlots(stationTruckSlotCount(labelOrKey)));
 }
 
 function runPendingSave(): void {
@@ -309,7 +321,7 @@ export function scheduleStationTruckSave(
 ): void {
   const key = stationOrderKey(labelOrKey);
   if (!key) return;
-  pendingSave = { key, slots: normalizeTruckSlots(slots) };
+  pendingSave = { key, slots: normalizeTruckSlots(slots, stationTruckSlotCount(key)) };
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     saveTimer = null;
