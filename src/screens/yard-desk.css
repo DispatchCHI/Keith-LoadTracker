@@ -954,6 +954,76 @@ button.yard-specialty-head:focus-visible {
   padding-bottom: 2px;
 }
 
+.yard-center {
+  container-type: inline-size;
+  container-name: yard-center;
+}
+
+.yard-center .yard-spec-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr));
+  gap: 4px;
+  overflow: visible;
+  align-items: stretch;
+}
+
+@container yard-center (min-width: 27rem) {
+  .yard-center .yard-spec-row {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+.yard-center .yard-spec-chip,
+.yard-center .yard-spec-add {
+  flex: unset;
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: 26px;
+  box-sizing: border-box;
+  align-items: center;
+}
+
+.yard-center .yard-spec-chip {
+  justify-content: flex-start;
+  gap: 5px;
+  white-space: normal;
+}
+
+.yard-center .yard-spec-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: left;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.yard-center .yard-spec-count {
+  flex: 0 0 auto;
+  margin-left: auto;
+  text-align: right;
+  min-width: 1.1em;
+}
+
+.yard-center .yard-spec-tag {
+  flex: 0 0 auto;
+  order: 2;
+}
+
+.yard-center .yard-spec-chip .yard-spec-count {
+  order: 3;
+}
+
+.yard-center .yard-spec-add {
+  width: 100%;
+  justify-content: center;
+  padding: 3px 8px;
+}
+
+.yard-center .yard-spec-gap {
+  display: none;
+}
+
 .yard-spec-chip,
 .yard-spec-add {
   flex: 0 0 auto;

@@ -269,7 +269,7 @@ export function YardDeskScreen({
           <RecentLoadsLog loads={dayLoads} onEdit={onEdit} />
         </div>
 
-        <div className="yard-col">
+        <div className="yard-col yard-center">
           <TransferStations
             rows={byPickup}
             openKey={openPickup}
@@ -280,6 +280,7 @@ export function YardDeskScreen({
             onEdit={onEdit}
             onLogStation={(pickup) => onLog(date, pickup)}
           />
+          <SpecialtyBoardCard date={date} layout="chips" />
         </div>
 
         <div className="yard-col yard-right">
@@ -314,7 +315,6 @@ export function YardDeskScreen({
         </div>
       </div>
 
-      <SpecialtyBoardCard date={date} layout="chips" />
       <StationCallsCard date={date} noteAside />
     </div>
   );
