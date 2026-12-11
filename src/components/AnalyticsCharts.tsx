@@ -32,31 +32,25 @@ const MIN_LABEL_SWEEP = 18;
 const CX = 100;
 const CY = 100;
 const R_OUT = 92;
-const R_IN = 58;
+/** % labels sit at about 62% of the radius, well inside each slice. */
+const LABEL_R = R_OUT * 0.62;
 
 function polar(r: number, angleDeg: number): [number, number] {
   const a = ((angleDeg - 90) * Math.PI) / 180;
   return [CX + r * Math.cos(a), CY + r * Math.sin(a)];
 }
 
-function donutPath(start: number, end: number): string {
+function piePath(start: number, end: number): string {
   const sweep = end - start;
   if (sweep >= 359.99) {
     const [ox, oy] = polar(R_OUT, 0);
     const [ox2, oy2] = polar(R_OUT, 180);
-    const [ix, iy] = polar(R_IN, 0);
-    const [ix2, iy2] = polar(R_IN, 180);
-    return [
-      `M ${ox} ${oy} A ${R_OUT} ${R_OUT} 0 1 1 ${ox2} ${oy2} A ${R_OUT} ${R_OUT} 0 1 1 ${ox} ${oy}`,
-      `L ${ix} ${iy} A ${R_IN} ${R_IN} 0 1 0 ${ix2} ${iy2} A ${R_IN} ${R_IN} 0 1 0 ${ix} ${iy} Z`,
-    ].join(" ");
+    return `M ${ox} ${oy} A ${R_OUT} ${R_OUT} 0 1 1 ${ox2} ${oy2} A ${R_OUT} ${R_OUT} 0 1 1 ${ox} ${oy} Z`;
   }
   const [ox1, oy1] = polar(R_OUT, start);
   const [ox2, oy2] = polar(R_OUT, end);
-  const [ix1, iy1] = polar(R_IN, start);
-  const [ix2, iy2] = polar(R_IN, end);
   const large = sweep > 180 ? 1 : 0;
-  return `M ${ox1} ${oy1} A ${R_OUT} ${R_OUT} 0 ${large} 1 ${ox2} ${oy2} L ${ix2} ${iy2} A ${R_IN} ${R_IN} 0 ${large} 0 ${ix1} ${iy1} Z`;
+  return `M ${CX} ${CY} L ${ox1} ${oy1} A ${R_OUT} ${R_OUT} 0 ${large} 1 ${ox2} ${oy2} Z`;
 }
 
 /** White label text on dark slices, dark text on light slices. */
@@ -82,7 +76,7 @@ export function PickupShareCard({ rows, year }: { rows: RankRow[]; year: string 
     const before = slices.slice(0, i).reduce((sum, s) => sum + s.count, 0);
     const start = (before / total) * 360;
     const sweep = (slice.count / total) * 360;
-    const [lx, ly] = polar((R_OUT + R_IN) / 2, start + sweep / 2);
+    const [lx, ly] = polar(LABEL_R, start + sweep / 2);
     return { slice, start, end: start + sweep, sweep, lx, ly };
   });
 
@@ -102,7 +96,7 @@ export function PickupShareCard({ rows, year }: { rows: RankRow[]; year: string 
             {drawn.map(({ slice, start, end }) => (
               <path
                 key={slice.key}
-                d={donutPath(start, end)}
+                d={piePath(start, end)}
                 fill={slice.color}
                 stroke="var(--surface)"
                 strokeWidth="2"
@@ -128,12 +122,6 @@ export function PickupShareCard({ rows, year }: { rows: RankRow[]; year: string 
                 </text>
               ) : null,
             )}
-            <text x={CX} y={CY - 4} textAnchor="middle" className="an-pie-total">
-              {total.toLocaleString("en-US")}
-            </text>
-            <text x={CX} y={CY + 16} textAnchor="middle" className="an-pie-sub">
-              loads
-            </text>
           </svg>
           <ul className="an-pie-legend">
             {slices.map((slice) => (
