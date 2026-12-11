@@ -1,4 +1,4 @@
-import { pickupPieSlices, type PieSlice, type YearMonthSeries } from "../lib/analytics";
+import { type YearMonthSeries } from "../lib/analytics";
 import { formatPercentChange, formatSignedCount } from "../lib/analytics";
 import type { RankRow } from "../lib/totals";
 
@@ -22,18 +22,24 @@ const PIE_COLORS = [
   "#6b8f2a",
   "#3f5f8f",
 ];
-const OTHER_COLOR = "#a3b2bf";
+/** Extra colors for stations past the 11th, so a cycled palette stays distinct. */
+const PIE_COLORS_MORE = ["#8c6a4f", "#4aa3df", "#b8a12e", "#d0607a", "#3b8c7a"];
+const PIE_PALETTE = [...PIE_COLORS, ...PIE_COLORS_MORE];
 
-/** Stations kept as their own slice before the rest fold into Other. */
-const YTD_TOP_STATIONS = 8;
 /** Slices thinner than this carry no in-slice % (the legend still shows it). */
 const MIN_LABEL_SWEEP = 18;
+/** Smaller slices get an outside % label with a leader line, unless under this share. */
+const MIN_OUTSIDE_SHARE = 0.01;
 
-const CX = 100;
-const CY = 100;
+const VB_W = 330;
+const VB_H = 250;
+const CX = VB_W / 2;
+const CY = VB_H / 2;
 const R_OUT = 92;
 /** % labels sit at about 62% of the radius, well inside each slice. */
 const LABEL_R = R_OUT * 0.62;
+const OUT_LABEL_GAP = 24;
+const OUT_LABEL_LINE = 12;
 
 function polar(r: number, angleDeg: number): [number, number] {
   const a = ((angleDeg - 90) * Math.PI) / 180;
@@ -64,21 +70,108 @@ function labelInk(hex: string): "light" | "dark" {
   return lum > 0.4 ? "dark" : "light";
 }
 
-export function PickupShareCard({ rows, year }: { rows: RankRow[]; year: string }) {
-  const slices: PieSlice[] = pickupPieSlices(rows, {
-    maxNamed: YTD_TOP_STATIONS,
-    colors: PIE_COLORS,
-    otherColor: OTHER_COLOR,
+type StationSlice = {
+  key: string;
+  label: string;
+  count: number;
+  share: number;
+  color: string;
+};
+
+/** Every station gets its own slice, largest first; colors cycle through the palette. */
+function stationSlices(rows: RankRow[]): StationSlice[] {
+  const live = rows.filter((row) => row.count > 0);
+  const total = live.reduce((sum, row) => sum + row.count, 0);
+  const n = live.length;
+  return live.map((row, i) => {
+    let color = PIE_PALETTE[i % PIE_PALETTE.length];
+    // The last slice touches the first one; keep those two different.
+    if (i === n - 1 && n > 1 && n % PIE_PALETTE.length === 1) {
+      color = PIE_PALETTE[1 % PIE_PALETTE.length];
+    }
+    return { key: row.key, label: row.label, count: row.count, share: row.count / total, color };
   });
+}
+
+/** Whole-number % except under 1%, which shows one decimal (0.4%) so the tail isn't "0%". */
+export function formatSharePct(share: number): string {
+  const pct = share * 100;
+  if (pct > 0 && pct < 1) {
+    const one = Math.round(pct * 10) / 10;
+    return one === 0 ? "<0.1%" : `${one.toFixed(1)}%`;
+  }
+  return `${Math.round(pct)}%`;
+}
+
+type OutsideLabel = {
+  key: string;
+  text: string;
+  side: 1 | -1;
+  /** Slice edge point and the elbow just outside the pie. */
+  ax: number;
+  ay: number;
+  ex: number;
+  ey: number;
+  /** Label anchor: fixed x per side, y adjusted to avoid overlap. */
+  tx: number;
+  y: number;
+};
+
+/** Spread outside labels on each side vertically so they don't overlap, keeping them inside the SVG. */
+function spreadLabels(labels: OutsideLabel[]): OutsideLabel[] {
+  for (const side of [1, -1] as const) {
+    const group = labels.filter((l) => l.side === side).sort((a, b) => a.ey - b.ey);
+    const top = OUT_LABEL_LINE / 2 + 2;
+    const bottom = VB_H - OUT_LABEL_LINE / 2 - 2;
+    for (let i = 0; i < group.length; i++) {
+      const min = i === 0 ? top : group[i - 1].y + OUT_LABEL_LINE;
+      group[i].y = Math.max(group[i].ey, min);
+    }
+    for (let i = group.length - 1; i >= 0; i--) {
+      const max = i === group.length - 1 ? bottom : group[i + 1].y - OUT_LABEL_LINE;
+      if (group[i].y > max) group[i].y = max;
+    }
+    for (let i = 0; i < group.length; i++) {
+      const min = i === 0 ? top : group[i - 1].y + OUT_LABEL_LINE;
+      if (group[i].y < min) group[i].y = min;
+    }
+  }
+  return labels;
+}
+
+export function PickupShareCard({ rows, year }: { rows: RankRow[]; year: string }) {
+  const slices = stationSlices(rows);
   const total = slices.reduce((sum, slice) => sum + slice.count, 0);
 
   const drawn = slices.map((slice, i) => {
     const before = slices.slice(0, i).reduce((sum, s) => sum + s.count, 0);
     const start = (before / total) * 360;
-    const sweep = (slice.count / total) * 360;
-    const [lx, ly] = polar(LABEL_R, start + sweep / 2);
-    return { slice, start, end: start + sweep, sweep, lx, ly };
+    const sweep = slice.share * 360;
+    const mid = start + sweep / 2;
+    const [lx, ly] = polar(LABEL_R, mid);
+    return { slice, start, end: start + sweep, sweep, mid, lx, ly };
   });
+
+  const outside = spreadLabels(
+    drawn
+      .filter(({ sweep, slice }) => sweep < MIN_LABEL_SWEEP && slice.share >= MIN_OUTSIDE_SHARE)
+      .map(({ slice, mid }) => {
+        const [ax, ay] = polar(R_OUT, mid);
+        const [ex, ey] = polar(R_OUT + 9, mid);
+        const side: 1 | -1 = ex >= CX ? 1 : -1;
+        return {
+          key: slice.key,
+          text: formatSharePct(slice.share),
+          side,
+          ax,
+          ay,
+          ex,
+          ey,
+          tx: CX + side * (R_OUT + OUT_LABEL_GAP),
+          y: ey,
+        };
+      }),
+  );
 
   return (
     <article className="an-rank an-chart">
@@ -89,7 +182,7 @@ export function PickupShareCard({ rows, year }: { rows: RankRow[]; year: string 
         <div className="an-pie">
           <svg
             className="an-pie-svg"
-            viewBox="0 0 200 200"
+            viewBox={`0 0 ${VB_W} ${VB_H}`}
             role="img"
             aria-label={`Share of ${year} year-to-date loads by transfer station`}
           >
@@ -99,14 +192,33 @@ export function PickupShareCard({ rows, year }: { rows: RankRow[]; year: string 
                 d={piePath(start, end)}
                 fill={slice.color}
                 stroke="var(--surface)"
-                strokeWidth="2"
+                strokeWidth="1"
                 strokeLinejoin="round"
               >
                 <title>
-                  {slice.label}: {slice.count.toLocaleString("en-US")} loads ({slice.pct}%)
+                  {slice.label}: {slice.count.toLocaleString("en-US")} loads ({formatSharePct(slice.share)})
                 </title>
               </path>
             ))}
+            {outside.map((l) => {
+              return (
+                <g key={`out-${l.key}`} aria-hidden>
+                  <polyline
+                    points={`${l.ax},${l.ay} ${l.ex},${l.ey} ${l.tx - l.side * 4},${l.y}`}
+                    className="an-pie-leader"
+                  />
+                  <text
+                    x={l.tx}
+                    y={l.y}
+                    textAnchor={l.side === 1 ? "start" : "end"}
+                    dominantBaseline="central"
+                    className="an-pie-outlabel"
+                  >
+                    {l.text}
+                  </text>
+                </g>
+              );
+            })}
             {drawn.map(({ slice, sweep, lx, ly }) =>
               sweep >= MIN_LABEL_SWEEP ? (
                 <text
@@ -118,17 +230,17 @@ export function PickupShareCard({ rows, year }: { rows: RankRow[]; year: string 
                   className={`an-pie-pctlabel an-pie-pctlabel-${labelInk(slice.color)}`}
                   aria-hidden
                 >
-                  {slice.pct}%
+                  {formatSharePct(slice.share)}
                 </text>
               ) : null,
             )}
           </svg>
-          <ul className="an-pie-legend">
+          <ul className="an-pie-legend an-rank-scroll" tabIndex={0} aria-label="All transfer stations">
             {slices.map((slice) => (
               <li key={slice.key}>
                 <span className="an-pie-swatch" style={{ background: slice.color }} aria-hidden />
                 <span className="an-pie-name">{slice.label}</span>
-                <b className="an-pie-pct">{slice.pct}%</b>
+                <b className="an-pie-pct">{formatSharePct(slice.share)}</b>
                 <span className="an-pie-n">{slice.count.toLocaleString("en-US")}</span>
               </li>
             ))}

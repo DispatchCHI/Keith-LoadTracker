@@ -88,3 +88,14 @@ describe("pickupPieSlices options", () => {
     expect(pickupPieSlices(rows)).toHaveLength(7);
   });
 });
+
+describe("formatSharePct", () => {
+  it("shows whole percents at 1% and up, one decimal under 1%, and <0.1% for the tiniest", async () => {
+    const { formatSharePct } = await import("../components/AnalyticsCharts");
+    expect(formatSharePct(0.1208)).toBe("12%");
+    expect(formatSharePct(0.0211)).toBe("2%");
+    expect(formatSharePct(0.0072)).toBe("0.7%");
+    expect(formatSharePct(0.0037)).toBe("0.4%");
+    expect(formatSharePct(0.0004)).toBe("<0.1%");
+  });
+});
