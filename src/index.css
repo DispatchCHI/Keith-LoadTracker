@@ -5458,13 +5458,13 @@ body.app-ready .splash {
 .an-pie {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 8px;
   flex: 1;
 }
 
 .an-pie-svg {
   flex: 0 0 auto;
-  width: 310px;
+  width: 316px;
   max-width: 100%;
   height: auto;
 }
@@ -5508,7 +5508,41 @@ body.app-ready .splash {
   flex: 1;
   min-width: 0;
   /* Match the pie area; the rest of the stations scroll. */
-  max-height: 235px;
+  max-height: 232px;
+}
+
+.an-pie-slice {
+  cursor: default;
+  transition: opacity 0.12s ease;
+}
+
+.an-pie-hovering .an-pie-slice:not(.an-pie-slice-on) {
+  opacity: 0.35;
+}
+
+.an-pie-slice-on {
+  filter: drop-shadow(0 1px 2px rgba(20, 40, 60, 0.35));
+}
+
+.an-pie-out {
+  transition: opacity 0.12s ease;
+}
+
+.an-pie-out-dim {
+  opacity: 0.35;
+}
+
+.an-pie-out-on .an-pie-outlabel {
+  text-decoration: underline;
+}
+
+.an-pie-outpct {
+  fill: var(--muted);
+}
+
+.an-pie-legend li.an-pie-legend-on {
+  background: rgba(47, 111, 176, 0.16);
+  border-radius: 4px;
 }
 
 .an-pie-leader {

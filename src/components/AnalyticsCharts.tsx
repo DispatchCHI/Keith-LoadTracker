@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { type YearMonthSeries } from "../lib/analytics";
 import { formatPercentChange, formatSignedCount } from "../lib/analytics";
 import type { RankRow } from "../lib/totals";
@@ -31,15 +32,20 @@ const MIN_LABEL_SWEEP = 18;
 /** Smaller slices get an outside % label with a leader line, unless under this share. */
 const MIN_OUTSIDE_SHARE = 0.01;
 
-const VB_W = 330;
+/** Wider than tall: room on the left for outside labels that name the station. */
+const VB_W = 340;
 const VB_H = 250;
-const CX = VB_W / 2;
+/** Pie center sits right of the SVG middle, leaving a wider left column for named labels. */
+const CX = 222;
 const CY = VB_H / 2;
 const R_OUT = 92;
 /** % labels sit at about 62% of the radius, well inside each slice. */
 const LABEL_R = R_OUT * 0.62;
-const OUT_LABEL_GAP = 24;
-const OUT_LABEL_LINE = 12;
+/** Distance from the pie center to the outside labels' inner edge. */
+const OUT_LABEL_GAP = 22;
+const OUT_LABEL_LINE = 14;
+/** Pull a hovered slice out from the center by this many units. */
+const HOVER_PULL = 5;
 
 function polar(r: number, angleDeg: number): [number, number] {
   const a = ((angleDeg - 90) * Math.PI) / 180;
@@ -105,15 +111,14 @@ export function formatSharePct(share: number): string {
 
 type OutsideLabel = {
   key: string;
-  text: string;
+  name: string;
+  pct: string;
   side: 1 | -1;
   /** Slice edge point and the elbow just outside the pie. */
   ax: number;
   ay: number;
   ex: number;
   ey: number;
-  /** Label anchor: fixed x per side, y adjusted to avoid overlap. */
-  tx: number;
   y: number;
 };
 
@@ -142,6 +147,7 @@ function spreadLabels(labels: OutsideLabel[]): OutsideLabel[] {
 export function PickupShareCard({ rows, year }: { rows: RankRow[]; year: string }) {
   const slices = stationSlices(rows);
   const total = slices.reduce((sum, slice) => sum + slice.count, 0);
+  const [active, setActive] = useState<string | null>(null);
 
   const drawn = slices.map((slice, i) => {
     const before = slices.slice(0, i).reduce((sum, s) => sum + s.count, 0);
@@ -161,17 +167,33 @@ export function PickupShareCard({ rows, year }: { rows: RankRow[]; year: string 
         const side: 1 | -1 = ex >= CX ? 1 : -1;
         return {
           key: slice.key,
-          text: formatSharePct(slice.share),
+          name: slice.label,
+          pct: formatSharePct(slice.share),
           side,
           ax,
           ay,
           ex,
           ey,
-          tx: CX + side * (R_OUT + OUT_LABEL_GAP),
           y: ey,
         };
       }),
   );
+
+  /** Scroll the legend so the hovered slice's row is visible, without moving the page. */
+  const revealLegendRow = (key: string) => {
+    const row = document.querySelector<HTMLElement>(`.an-pie-legend li[data-key="${CSS.escape(key)}"]`);
+    const list = row?.parentElement;
+    if (!row || !list) return;
+    const top = row.offsetTop - list.offsetTop;
+    const bottom = top + row.offsetHeight;
+    if (top < list.scrollTop) list.scrollTop = top;
+    else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
+  };
+
+  const hoverSlice = (key: string) => {
+    setActive(key);
+    revealLegendRow(key);
+  };
 
   return (
     <article className="an-rank an-chart">
@@ -181,40 +203,59 @@ export function PickupShareCard({ rows, year }: { rows: RankRow[]; year: string 
       ) : (
         <div className="an-pie">
           <svg
-            className="an-pie-svg"
+            className={active ? "an-pie-svg an-pie-hovering" : "an-pie-svg"}
             viewBox={`0 0 ${VB_W} ${VB_H}`}
             role="img"
             aria-label={`Share of ${year} year-to-date loads by transfer station`}
+            onMouseLeave={() => setActive(null)}
           >
-            {drawn.map(({ slice, start, end }) => (
-              <path
-                key={slice.key}
-                d={piePath(start, end)}
-                fill={slice.color}
-                stroke="var(--surface)"
-                strokeWidth="1"
-                strokeLinejoin="round"
-              >
-                <title>
-                  {slice.label}: {slice.count.toLocaleString("en-US")} loads ({formatSharePct(slice.share)})
-                </title>
-              </path>
-            ))}
-            {outside.map((l) => {
+            {drawn.map(({ slice, start, end, mid }) => {
+              const on = active === slice.key;
+              const pull = on ? polar(HOVER_PULL, mid) : null;
               return (
-                <g key={`out-${l.key}`} aria-hidden>
+                <path
+                  key={slice.key}
+                  d={piePath(start, end)}
+                  fill={slice.color}
+                  stroke="var(--surface)"
+                  strokeWidth="1"
+                  strokeLinejoin="round"
+                  className={on ? "an-pie-slice an-pie-slice-on" : "an-pie-slice"}
+                  transform={pull ? `translate(${pull[0] - CX} ${pull[1] - CY})` : undefined}
+                  onMouseEnter={() => hoverSlice(slice.key)}
+                >
+                  <title>
+                    {`${slice.label} · ${formatSharePct(slice.share)} · ${slice.count.toLocaleString("en-US")} loads`}
+                  </title>
+                </path>
+              );
+            })}
+            {outside.map((l) => {
+              const edge = CX + l.side * (R_OUT + OUT_LABEL_GAP);
+              const on = active === l.key;
+              return (
+                <g
+                  key={`out-${l.key}`}
+                  className={
+                    active && !on ? "an-pie-out an-pie-out-dim" : on ? "an-pie-out an-pie-out-on" : "an-pie-out"
+                  }
+                  onMouseEnter={() => hoverSlice(l.key)}
+                >
                   <polyline
-                    points={`${l.ax},${l.ay} ${l.ex},${l.ey} ${l.tx - l.side * 4},${l.y}`}
+                    points={`${l.ax},${l.ay} ${l.ex},${l.ey} ${edge - l.side * 4},${l.y}`}
                     className="an-pie-leader"
                   />
                   <text
-                    x={l.tx}
+                    x={edge}
                     y={l.y}
                     textAnchor={l.side === 1 ? "start" : "end"}
                     dominantBaseline="central"
                     className="an-pie-outlabel"
                   >
-                    {l.text}
+                    <tspan>{l.name}</tspan>
+                    <tspan className="an-pie-outpct" dx="4">
+                      {l.pct}
+                    </tspan>
                   </text>
                 </g>
               );
@@ -235,9 +276,19 @@ export function PickupShareCard({ rows, year }: { rows: RankRow[]; year: string 
               ) : null,
             )}
           </svg>
-          <ul className="an-pie-legend an-rank-scroll" tabIndex={0} aria-label="All transfer stations">
+          <ul
+            className="an-pie-legend an-rank-scroll"
+            tabIndex={0}
+            aria-label="All transfer stations"
+            onMouseLeave={() => setActive(null)}
+          >
             {slices.map((slice) => (
-              <li key={slice.key}>
+              <li
+                key={slice.key}
+                data-key={slice.key}
+                className={active === slice.key ? "an-pie-legend-on" : undefined}
+                onMouseEnter={() => setActive(slice.key)}
+              >
                 <span className="an-pie-swatch" style={{ background: slice.color }} aria-hidden />
                 <span className="an-pie-name">{slice.label}</span>
                 <b className="an-pie-pct">{formatSharePct(slice.share)}</b>
