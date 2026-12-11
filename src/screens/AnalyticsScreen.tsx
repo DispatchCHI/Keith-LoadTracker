@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { PickupShareCard, YearMonthsCard } from "../components/AnalyticsCharts";
 import {
   SAME_WEEK_LAST_YEAR_DAYS,
   analyticsWeeks,
@@ -7,6 +8,7 @@ import {
   formatPercentChange,
   formatSignedCount,
   loadsYearToDate,
+  yearMonthlySeries,
   sumDailyCounts,
   weekComparison,
 } from "../lib/analytics";
@@ -83,7 +85,9 @@ export function AnalyticsScreen() {
     () => rankCommodities(selectedLoads),
     [selectedLoads],
   );
-
+  const ytdLoads = useMemo(() => loadsYearToDate(loads, today), [loads, today]);
+  const ytdByPickup = useMemo(() => rankPickups(ytdLoads), [ytdLoads]);
+  const yearSeries = useMemo(() => yearMonthlySeries(loads, today), [loads, today]);
   const renderWeek = (week: string[]) => {
     const isCurrent = week[0] === currentWeek[0];
     const open = week[0] === selectedWeek[0];
@@ -211,6 +215,11 @@ export function AnalyticsScreen() {
             <RankList title="Transfer station" when={rankWhen} rows={byPickup} />
             <RankList title="Landfill" when={rankWhen} rows={byDestination} />
             <RankList title="Commodity" when={rankWhen} rows={byCommodity} />
+          </div>
+
+          <div className="an-charts">
+            <PickupShareCard rows={ytdByPickup} year={year} />
+            <YearMonthsCard series={yearSeries} today={today} />
           </div>
         </>
       )}

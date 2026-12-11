@@ -85,15 +85,25 @@ function integerPercents(counts: number[]): number[] {
   return out;
 }
 
-/** Named pickup slices for a YTD pie. Zero-count rows are dropped. */
-export function pickupPieSlices(rows: RankRow[]): PieSlice[] {
+export type PieSliceOptions = {
+  /** Stations kept as their own slice before the rest fold into Other. */
+  maxNamed?: number;
+  colors?: readonly string[];
+  /** Fixed color for the Other slice; otherwise it takes the next palette color. */
+  otherColor?: string;
+};
+
+/** Named pickup slices for a pie. Zero-count rows are dropped. */
+export function pickupPieSlices(rows: RankRow[], opts: PieSliceOptions = {}): PieSlice[] {
+  const maxNamed = opts.maxNamed ?? MAX_NAMED_SLICES;
+  const colors = opts.colors ?? PIE_COLORS;
   const live = rows.filter((row) => row.count > 0);
   if (live.length === 0) return [];
 
   let grouped = live;
-  if (live.length > MAX_NAMED_SLICES + 1) {
-    const head = live.slice(0, MAX_NAMED_SLICES);
-    const tail = live.slice(MAX_NAMED_SLICES);
+  if (live.length > maxNamed + 1) {
+    const head = live.slice(0, maxNamed);
+    const tail = live.slice(maxNamed);
     const otherCount = tail.reduce((sum, row) => sum + row.count, 0);
     const otherTrash = tail.reduce((sum, row) => sum + row.trashCount, 0);
     grouped = [
@@ -108,8 +118,79 @@ export function pickupPieSlices(rows: RankRow[]): PieSlice[] {
     label: row.label,
     count: row.count,
     pct: percents[i],
-    color: PIE_COLORS[i % PIE_COLORS.length],
+    color:
+      row.key === "other" && opts.otherColor
+        ? opts.otherColor
+        : colors[i % colors.length],
   }));
+}
+
+export type YearMonthPoint = {
+  /** 1–12. */
+  month: number;
+  /** Loads logged that month; null when the month hasn't started or has no logged loads. */
+  current: number | null;
+  /** Loads logged in the same month last year; null when that month has no logged loads. */
+  prior: number | null;
+  /** True for the month in progress. */
+  partial: boolean;
+};
+
+export type YearMonthSeries = {
+  year: number;
+  priorYear: number;
+  months: YearMonthPoint[];
+  /** Year-to-date loads through today. */
+  ytd: number;
+  /** Last year's loads over the same dates (Jan 1 through the same month/day). */
+  priorYtd: number;
+  /** Any last-year loads at all. */
+  hasPrior: boolean;
+  /** First month of this year with logged loads, or null. */
+  firstMonth: number | null;
+  /** First month of last year with logged loads, or null. */
+  firstPriorMonth: number | null;
+};
+
+/**
+ * Loads per month for the current year (Jan–Dec) with last year's monthly totals
+ * alongside. A month with no logged loads stays null rather than 0, so history
+ * the app never logged shows as a gap instead of a flat zero line.
+ */
+export function yearMonthlySeries(loads: Load[], today: string): YearMonthSeries {
+  const year = yearOfISO(today);
+  const priorYear = year - 1;
+  const curMonth = Number(today.slice(5, 7));
+  const current = new Array<number>(13).fill(0);
+  const prior = new Array<number>(13).fill(0);
+  const priorSameDate = `${priorYear}${today.slice(4)}`;
+  let ytd = 0;
+  let priorYtd = 0;
+  let hasPrior = false;
+  for (const load of loads) {
+    const y = yearOfISO(load.date);
+    const m = Number(load.date.slice(5, 7));
+    if (m < 1 || m > 12) continue;
+    if (y === year && load.date <= today) {
+      current[m] += 1;
+      ytd += 1;
+    } else if (y === priorYear) {
+      prior[m] += 1;
+      hasPrior = true;
+      if (load.date <= priorSameDate) priorYtd += 1;
+    }
+  }
+  const months: YearMonthPoint[] = [];
+  let firstMonth: number | null = null;
+  let firstPriorMonth: number | null = null;
+  for (let m = 1; m <= 12; m++) {
+    const cur = m <= curMonth && current[m] > 0 ? current[m] : null;
+    const prev = prior[m] > 0 ? prior[m] : null;
+    if (cur !== null && firstMonth === null) firstMonth = m;
+    if (prev !== null && firstPriorMonth === null) firstPriorMonth = m;
+    months.push({ month: m, current: cur, prior: prev, partial: m === curMonth });
+  }
+  return { year, priorYear, months, ytd, priorYtd, hasPrior, firstMonth, firstPriorMonth };
 }
 
 /** Fewest weeks the Analytics list shows, even when the year is young. */
