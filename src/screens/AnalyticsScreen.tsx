@@ -25,8 +25,6 @@ import { useLoads } from "../store/LoadsContext";
 import type { Load } from "../types";
 
 const WEEKDAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
-const RANK_LIMIT = 5;
-const TRANSFER_RANK_LIMIT = 10;
 
 function loadsBetween(loads: Load[], start: string, end: string): Load[] {
   return loads.filter((load) => load.date >= start && load.date <= end);
@@ -76,13 +74,13 @@ export function AnalyticsScreen() {
     const end = addDays(selectedStart, 6);
     return loadsBetween(loads, selectedStart, end < today ? end : today);
   }, [loads, selectedStart, today]);
-  const byPickup = useMemo(() => rankPickups(selectedLoads).slice(0, TRANSFER_RANK_LIMIT), [selectedLoads]);
+  const byPickup = useMemo(() => rankPickups(selectedLoads), [selectedLoads]);
   const byDestination = useMemo(
-    () => rankDestinations(selectedLoads).slice(0, RANK_LIMIT),
+    () => rankDestinations(selectedLoads),
     [selectedLoads],
   );
   const byCommodity = useMemo(
-    () => rankCommodities(selectedLoads).slice(0, RANK_LIMIT),
+    () => rankCommodities(selectedLoads),
     [selectedLoads],
   );
 
@@ -242,12 +240,14 @@ function RankList({
       {rows.length === 0 ? (
         <p className="an-day-meta">No loads {when}.</p>
       ) : (
-        rows.map((row) => (
-          <div className="an-line" key={row.key}>
-            <span>{row.label}</span>
-            <b>{row.count.toLocaleString("en-US")}</b>
-          </div>
-        ))
+        <div className="an-rank-scroll" tabIndex={0}>
+          {rows.map((row) => (
+            <div className="an-line" key={row.key}>
+              <span>{row.label}</span>
+              <b>{row.count.toLocaleString("en-US")}</b>
+            </div>
+          ))}
+        </div>
       )}
     </article>
   );

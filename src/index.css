@@ -5435,6 +5435,13 @@ body.app-ready .splash {
   font-variant-numeric: tabular-nums;
 }
 
+/* Analytics rank cards: show 5 rows, scroll the rest (5 × 28.5px rows). */
+.an-rank-scroll {
+  max-height: 142.5px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 @media (max-width: 980px) {
   .an-tiles,
   .an-ranks {
