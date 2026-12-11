@@ -6137,6 +6137,32 @@ body.app-ready .splash {
   font-weight: 700;
 }
 
+.dispatch-bank-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.dispatch-bank-pick button {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: #fff;
+  color: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.dispatch-bank-pick button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
 .dispatch-left-num {
   font-size: 28px;
   font-weight: 800;

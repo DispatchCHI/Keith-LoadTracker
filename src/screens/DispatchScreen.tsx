@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Pencil } from "lucide-react";
 import { chicagoToday, formatShortDate, parseISODate } from "../lib/chicagoDate";
 import {
-  DISPATCH_ACTIVE_VACATION_YEAR,
+  activeVacationBankYear,
+  latestOpenedVacationBankYear,
   DISPATCH_CREW,
   DAYS_PER_WEEK,
   MAX_VACATION_WEEKS,
@@ -40,6 +41,8 @@ export function DispatchScreen() {
   const [noteDraft, setNoteDraft] = useState<string | null>(null);
   const [startEdit, setStartEdit] = useState<DispatchPerson | null>(null);
   const [startDraft, setStartDraft] = useState("");
+  /** Per-card bank year picked with the arrows; unset means the active bank. */
+  const [viewBank, setViewBank] = useState<Partial<Record<DispatchPerson, number>>>({});
 
   function closeStartEdit() {
     setStartEdit(null);
@@ -146,12 +149,15 @@ export function DispatchScreen() {
           </div>
           <p className="dispatch-hint">
             A week is {DAYS_PER_WEEK} days. Each card shows that person&apos;s active vacation
-            year from the sheet (Tim &amp; Keith still on 2025; Mike on 2026). Saturday year is
-            on the right.
+            year. A card moves to the next year&apos;s bank once the earlier bank is used up and
+            the next anniversary has come. Use the arrows beside the bank year to look back at
+            earlier years. Saturday year is on the right.
           </p>
           <div className="dispatch-cards">
             {DISPATCH_CREW.map((person) => {
-              const bankYear = DISPATCH_ACTIVE_VACATION_YEAR[person.id];
+              const activeBank = activeVacationBankYear(person.id, today, boardFor);
+              const latestOpened = latestOpenedVacationBankYear(person.id, today, boardFor);
+              const bankYear = viewBank[person.id] ?? activeBank;
               const vacBoard = boardFor(bankYear);
               const member = crewMember(vacBoard, person.id);
               const weeks = member.weeks;
@@ -255,7 +261,33 @@ export function DispatchScreen() {
                       <span>days left</span>
                     </div>
                     <div className="dispatch-bank">
-                      {used} used · {bankDays(weeks)} days · bank {bankYear}
+                      {used} used · {bankDays(weeks)} days ·{" "}
+                      <span className="dispatch-bank-pick">
+                        <button
+                          type="button"
+                          aria-label={`${person.name} previous vacation bank year`}
+                          onClick={() =>
+                            setViewBank((current) => ({ ...current, [person.id]: bankYear - 1 }))
+                          }
+                        >
+                          ‹
+                        </button>
+                        <span>bank {bankYear}</span>
+                        <button
+                          type="button"
+                          aria-label={`${person.name} next vacation bank year`}
+                          disabled={bankYear >= latestOpened}
+                          onClick={() =>
+                            setViewBank((current) => {
+                              const next = bankYear + 1;
+                              // Back on the active bank: follow it again if it moves later.
+                              return { ...current, [person.id]: next === activeBank ? undefined : next };
+                            })
+                          }
+                        >
+                          ›
+                        </button>
+                      </span>
                     </div>
                   </div>
                   <div className="dispatch-track">

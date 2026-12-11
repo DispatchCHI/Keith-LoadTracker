@@ -158,6 +158,56 @@ export function vacationWeeksForBank(
   return fromTenure;
 }
 
+/**
+ * Bank year whose anniversary opens a later bank for this person. A bank year Y
+ * opens on the person's hire anniversary in calendar year Y.
+ */
+export function vacationBankOpened(hireDate: string | null, bankYear: number, today: string): boolean {
+  const opens = hireDate ? anniversaryInYear(hireDate, bankYear) : null;
+  return opens != null && opens <= today;
+}
+
+/**
+ * Active vacation bank for a Dispatch card. Starts at the person's earliest open
+ * bank (DISPATCH_ACTIVE_VACATION_YEAR) and walks forward through banks whose
+ * anniversary has opened as of `today`. The active bank is the earliest opened
+ * bank that still has days left; if every opened bank is used up, the latest
+ * opened bank.
+ */
+export function activeVacationBankYear(
+  person: DispatchPerson,
+  today: string,
+  boardFor: (year: number) => DispatchBoard,
+): number {
+  const first = DISPATCH_ACTIVE_VACATION_YEAR[person];
+  const hire = crewMember(boardFor(first), person).startDate ?? DISPATCH_HIRE_DATES[person];
+  let latestOpened = first;
+  for (let year = first + 1; year <= first + 50; year++) {
+    if (!vacationBankOpened(hire, year, today)) break;
+    latestOpened = year;
+  }
+  for (let year = first; year <= latestOpened; year++) {
+    if (daysLeft(boardFor(year), person) > 0) return year;
+  }
+  return latestOpened;
+}
+
+/** Latest bank year that has opened for this person as of `today`. */
+export function latestOpenedVacationBankYear(
+  person: DispatchPerson,
+  today: string,
+  boardFor: (year: number) => DispatchBoard,
+): number {
+  const first = DISPATCH_ACTIVE_VACATION_YEAR[person];
+  const hire = crewMember(boardFor(first), person).startDate ?? DISPATCH_HIRE_DATES[person];
+  let latestOpened = first;
+  for (let year = first + 1; year <= first + 50; year++) {
+    if (!vacationBankOpened(hire, year, today)) break;
+    latestOpened = year;
+  }
+  return latestOpened;
+}
+
 /** @deprecated Use vacationWeeksForBank(person, hire, bankYear). */
 export function seededVacationWeeks(person: DispatchPerson, bankYear: number): number {
   return vacationWeeksForBank(person, DISPATCH_HIRE_DATES[person], bankYear);
