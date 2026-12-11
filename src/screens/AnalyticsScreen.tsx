@@ -26,6 +26,7 @@ import type { Load } from "../types";
 
 const WEEKDAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 const RANK_LIMIT = 5;
+const TRANSFER_RANK_LIMIT = 10;
 
 function loadsBetween(loads: Load[], start: string, end: string): Load[] {
   return loads.filter((load) => load.date >= start && load.date <= end);
@@ -75,7 +76,7 @@ export function AnalyticsScreen() {
     const end = addDays(selectedStart, 6);
     return loadsBetween(loads, selectedStart, end < today ? end : today);
   }, [loads, selectedStart, today]);
-  const byPickup = useMemo(() => rankPickups(selectedLoads).slice(0, RANK_LIMIT), [selectedLoads]);
+  const byPickup = useMemo(() => rankPickups(selectedLoads).slice(0, TRANSFER_RANK_LIMIT), [selectedLoads]);
   const byDestination = useMemo(
     () => rankDestinations(selectedLoads).slice(0, RANK_LIMIT),
     [selectedLoads],
