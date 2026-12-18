@@ -11,8 +11,12 @@ import {
 import { attachCloudRefresh, attachCrewTableRealtime } from "../lib/cloudRefresh";
 import {
   mergeDocs,
+  nextDayPay,
+  dayPay,
   seedDoc,
+  withDayPay,
   withSeed,
+  type DayPay,
   type OutOfTownDoc,
   type OutOfTownTrip,
 } from "../lib/outOfTown";
@@ -38,6 +42,8 @@ type OutOfTownValue = {
   trips: OutOfTownTrip[];
   addTrip: (input: TripInput) => void;
   updateTrip: (id: string, input: TripInput) => void;
+  /** Advance one trip day's extra-pay color: not entered -> green -> yellow -> not entered. */
+  cycleDayPay: (id: string, day: string) => void;
 };
 
 const OutOfTownContext = createContext<OutOfTownValue | null>(null);
@@ -148,6 +154,12 @@ export function OutOfTownProvider({ children }: { children: ReactNode }) {
         const current = docRef.current.trips[id];
         if (!current) return;
         save({ ...current, ...input });
+      },
+      cycleDayPay: (id, day) => {
+        const current = docRef.current.trips[id];
+        if (!current) return;
+        const next: DayPay | null = nextDayPay(dayPay(current, day));
+        save(withDayPay(current, day, next));
       },
     }),
     [doc, save],

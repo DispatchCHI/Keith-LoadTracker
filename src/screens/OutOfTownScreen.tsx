@@ -5,6 +5,8 @@ import {
   MONTH_NAMES,
   addDaysIso,
   dayCount,
+  dayPay,
+  dayPayLabel,
   daysBetween,
   initials,
   knownDrivers,
@@ -17,6 +19,7 @@ import {
   reasonKind,
   reasonLabel,
   sortTrips,
+  tripDays,
   tripStatus,
   weekdayOf,
   type OutOfTownTrip,
@@ -42,6 +45,39 @@ function ReasonTag({ trip }: { trip: OutOfTownTrip }) {
   return <span className={`oot-tag oot-tag-${kind}`}>{label}</span>;
 }
 
+type CycleDay = (trip: OutOfTownTrip, day: string) => void;
+
+/** Small legend for the extra-pay day colors. */
+function PayLegend({ prefix }: { prefix: string }) {
+  return (
+    <div className={`${prefix} oot-pay-legend`} aria-label="Extra pay day colors">
+      <span><i className="oot-pay-swatch oot-pay-green" />Green = Extra pay entered</span>
+      <span><i className="oot-pay-swatch oot-pay-yellow" />Yellow = Processed</span>
+      <span><i className="oot-pay-swatch" />No color = Not entered yet</span>
+      <span className="oot-muted">Click a day to change its color</span>
+    </div>
+  );
+}
+
+/** Clickable extra-pay day cells for one trip (each click cycles the color). */
+function PayDays({ trip, today, onCycle, compact = false }: { trip: OutOfTownTrip; today: string; onCycle: CycleDay; compact?: boolean }) {
+  return (
+    <div className={compact ? "oot-pay-days is-compact" : "oot-pay-days"} aria-label={`${trip.driver} extra pay by day`}>
+      {tripDays(trip).map((d) => {
+        const st = dayPay(trip, d);
+        const cls = "oot-pay-day" + (st ? ` oot-pay-${st}` : "") + (d === today ? " is-today" : "") + (weekdayOf(d) === 0 || weekdayOf(d) === 6 ? " is-weekend" : "");
+        const label = `${mwd(d)}: ${dayPayLabel(st)}. Click to change.`;
+        return (
+          <button key={d} type="button" className={cls} title={label} aria-label={label} onClick={() => onCycle(trip, d)}>
+            <small>{"SMTWTFS"[weekdayOf(d)]}</small>
+            <b>{md(d)}</b>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function longDay(today: string): string {
   const [y, m, d] = today.split("-").map(Number);
   const wd = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][weekdayOf(today)];
@@ -50,7 +86,7 @@ function longDay(today: string): string {
 
 /* ---------------- Now ---------------- */
 
-function NowView({ trips, today, onEdit }: { trips: OutOfTownTrip[]; today: string; onEdit: (t: OutOfTownTrip) => void }) {
+function NowView({ trips, today, onEdit, onCycle }: { trips: OutOfTownTrip[]; today: string; onEdit: (t: OutOfTownTrip) => void; onCycle: CycleDay }) {
   const out = trips.filter((t) => tripStatus(t, today) === "out").sort((a, b) => a.location.localeCompare(b.location) || a.driver.localeCompare(b.driver));
   const upcoming = trips
     .filter((t) => tripStatus(t, today) === "upcoming" && daysBetween(today, t.start) <= 14)
@@ -87,6 +123,7 @@ function NowView({ trips, today, onEdit }: { trips: OutOfTownTrip[]; today: stri
       <div className="oot-cols">
         <div className="oot-main">
           <div className="oot-sec-h"><h2>Out now</h2><span className="oot-muted">{mwd(today)} · grouped by location</span></div>
+          {out.length > 0 ? <PayLegend prefix="oot-pay-legend-now" /> : null}
           {out.length === 0 ? <div className="oot-card oot-empty">Nobody is out of town today.</div> : null}
           {[...groups.entries()].map(([loc, ts]) => (
             <section key={loc} className="oot-loc">
@@ -108,6 +145,7 @@ function NowView({ trips, today, onEdit }: { trips: OutOfTownTrip[]; today: stri
                       <div className="oot-dates">{mwd(t.start)} – {mwd(t.end)}<span className="oot-muted"> · {total} day{total === 1 ? "" : "s"}</span></div>
                       <div className="oot-prog"><i style={{ width: `${pct}%` }} /><u style={{ left: `${pct}%` }} /></div>
                       <div className="oot-foot"><span>Day {done} of {total}</span><b className={left === 0 ? "is-today" : ""}>{left === 0 ? "Back today" : left === 1 ? "Back tomorrow" : `Back in ${left} days`}</b></div>
+                      <PayDays trip={t} today={today} onCycle={onCycle} compact />
                       {notesLabel(t) ? <div className="oot-trip-note">{notesLabel(t)}</div> : null}
                     </div>
                   );
@@ -175,12 +213,25 @@ function NowView({ trips, today, onEdit }: { trips: OutOfTownTrip[]; today: stri
 /* ---------------- Timeline ---------------- */
 
 const WINDOW_DAYS = 42;
+/** Height of one trip line on the Timeline (label + day cells). */
+const LANE_H = 48;
+
+/** How many lines a row needs so overlapping trips don't cover each other. */
+function laneCount(ts: OutOfTownTrip[]): number {
+  const ends: string[] = [];
+  for (const t of [...ts].sort((a, b) => a.start.localeCompare(b.start))) {
+    const lane = ends.findIndex((end) => end < t.start);
+    if (lane < 0) ends.push(t.end);
+    else ends[lane] = t.end;
+  }
+  return Math.max(1, ends.length);
+}
 
 function sundayOnOrBefore(iso: string): string {
   return addDaysIso(iso, -weekdayOf(iso));
 }
 
-function TimelineView({ trips, today, onEdit }: { trips: OutOfTownTrip[]; today: string; onEdit: (t: OutOfTownTrip) => void }) {
+function TimelineView({ trips, today, onEdit, onCycle }: { trips: OutOfTownTrip[]; today: string; onEdit: (t: OutOfTownTrip) => void; onCycle: CycleDay }) {
   const [offset, setOffset] = useState(0);
   const [by, setBy] = useState<"driver" | "location">("driver");
   const w0 = addDaysIso(sundayOnOrBefore(today), -21 + offset * 7);
@@ -250,6 +301,7 @@ function TimelineView({ trips, today, onEdit }: { trips: OutOfTownTrip[]; today:
           <span><i className="oot-lg-none" />No reason yet</span>
         </div>
       </div>
+      <PayLegend prefix="oot-pay-legend-tl" />
       <div className="oot-card oot-ob-board">
         <div className="oot-ob-row oot-ob-head">
           <div className="oot-ob-name oot-ob-name-h"><b>{order.length} {by === "driver" ? "drivers" : "locations"}</b><span className="oot-muted">{win.length} trips · {outToday} out today</span></div>
@@ -270,7 +322,7 @@ function TimelineView({ trips, today, onEdit }: { trips: OutOfTownTrip[]; today:
           const upc = ts.some((t) => tripStatus(t, today) === "upcoming");
           const lastEnd = ts.map((t) => t.end).sort().pop()!;
           return (
-            <div key={name} className="oot-ob-row">
+            <div key={name} className="oot-ob-row" style={laneCount(ts) > 1 ? { minHeight: `${laneCount(ts) * LANE_H + 4}px` } : undefined}>
               <div className="oot-ob-name">
                 {by === "driver" ? <Avatar name={name} small /> : <MapPin size={15} aria-hidden className="oot-muted" />}
                 <b>{name}</b>
@@ -278,23 +330,51 @@ function TimelineView({ trips, today, onEdit }: { trips: OutOfTownTrip[]; today:
               </div>
               <div className="oot-ob-track">
                 {bands}
-                {ts.map((t) => {
+                {(() => {
+                  // Overlapping trips in one row each get their own line, so every day cell stays clickable.
+                  const laneEnds: string[] = [];
+                  const laneOf = new Map<string, number>();
+                  for (const t of ts) {
+                    let lane = laneEnds.findIndex((end) => end < t.start);
+                    if (lane < 0) { lane = laneEnds.length; laneEnds.push(t.end); } else laneEnds[lane] = t.end;
+                    laneOf.set(t.id, lane);
+                  }
+                  return (
+                    <>
+                      {ts.map((t) => {
                   const s = t.start < w0 ? w0 : t.start;
                   const e = t.end > w1 ? w1 : t.end;
                   const i0 = daysBetween(w0, s);
                   const width = daysBetween(s, e) + 1;
                   const st = tripStatus(t, today);
                   const contL = t.start < w0;
+                  const contR = t.end > w1;
                   const kind = reasonKind(t.reason);
                   const labelName = by === "driver" ? t.location.split(",")[0] : t.driver;
-                  const label = `${contL ? "‹ " : ""}${labelName}${width >= 6 ? ` · ${rangeLabel(t.start, t.end)}` : ""}`;
-                  const cls = `oot-ob-bar oot-ob-${st} oot-ob-k-${kind}${contL ? " oot-ob-cont-l" : ""}`;
+                  const label = `${contL ? "‹ " : ""}${labelName} · ${rangeLabel(t.start, t.end)}${contR ? " ›" : ""}`;
+                  const cls = `oot-ob-bar oot-ob-trip oot-ob-${st} oot-ob-k-${kind}${contL ? " oot-ob-cont-l" : ""}`;
+                  const lane = laneOf.get(t.id) ?? 0;
+                  const cells = Array.from({ length: width }, (_, k) => addDaysIso(s, k));
                   return (
-                    <button type="button" key={t.id} className={cls} style={{ left: `calc(${pct(i0)}% + ${contL ? 0 : 2}px)`, width: `calc(${pct(width)}% - ${contL ? 2 : 4}px)` }} title={`${t.driver} · ${t.location} · ${rangeLabel(t.start, t.end)} · click to edit`} onClick={() => onEdit(t)}>
-                      <span>{label}</span>
-                    </button>
+                    <div key={t.id} className={cls} style={{ top: `${6 + lane * LANE_H}px`, left: `calc(${pct(i0)}% + ${contL ? 0 : 1}px)`, width: `calc(${pct(width)}% - ${contL || contR ? 1 : 2}px)` }}>
+                      <div className="oot-ob-trip-h">
+                        <span title={`${t.driver} · ${t.location} · ${rangeLabel(t.start, t.end)}`}>{label}</span>
+                        <button type="button" className="oot-ob-trip-edit" aria-label={`Edit ${t.driver} trip ${md(t.start)}`} title="Edit trip" onClick={() => onEdit(t)}><Pencil size={11} aria-hidden /></button>
+                      </div>
+                      <div className="oot-ob-cells">
+                        {cells.map((d, k) => {
+                          const pay = dayPay(t, d);
+                          const ccls = "oot-ob-cell" + (pay ? ` oot-pay-${pay}` : "") + (d === today ? " is-today" : "");
+                          const dl = `${t.driver} ${mwd(d)}: ${dayPayLabel(pay)}. Click to change.`;
+                          return <button key={d} type="button" className={ccls} style={{ left: `${(100 * k) / width}%`, width: `${100 / width}%` }} title={dl} aria-label={dl} onClick={() => onCycle(t, d)}>{Number(d.slice(8))}</button>;
+                        })}
+                      </div>
+                    </div>
                   );
-                })}
+                      })}
+                    </>
+                  );
+                })()}
               </div>
             </div>
           );
@@ -474,11 +554,12 @@ function TripDialog({ trip, trips, onClose }: { trip: OutOfTownTrip | null; trip
 
 export function OutOfTownScreen() {
   const today = chicagoToday();
-  const { trips } = useOutOfTown();
+  const { trips, cycleDayPay } = useOutOfTown();
   const [view, setView] = useState<View>("now");
   const [dialog, setDialog] = useState<{ trip: OutOfTownTrip | null } | null>(null);
   const sorted = useMemo(() => sortTrips(trips), [trips]);
   const onEdit = (trip: OutOfTownTrip) => setDialog({ trip });
+  const onCycle: CycleDay = (trip, day) => cycleDayPay(trip.id, day);
 
   const title = view === "now" ? "Who's out of town" : view === "timeline" ? "Trip timeline" : "Trip history";
   const sub = view === "now" ? longDay(today) : view === "timeline" ? "Six weeks around today, one row per driver" : "Every out-of-town trip, newest first";
@@ -501,8 +582,8 @@ export function OutOfTownScreen() {
           <button key={v.id} type="button" role="tab" aria-selected={view === v.id} className={view === v.id ? "is-on" : ""} onClick={() => setView(v.id)}>{v.label}</button>
         ))}
       </div>
-      {view === "now" ? <NowView trips={sorted} today={today} onEdit={onEdit} /> : null}
-      {view === "timeline" ? <TimelineView trips={sorted} today={today} onEdit={onEdit} /> : null}
+      {view === "now" ? <NowView trips={sorted} today={today} onEdit={onEdit} onCycle={onCycle} /> : null}
+      {view === "timeline" ? <TimelineView trips={sorted} today={today} onEdit={onEdit} onCycle={onCycle} /> : null}
       {view === "history" ? <HistoryView trips={sorted} today={today} onEdit={onEdit} /> : null}
       {dialog ? <TripDialog trip={dialog.trip} trips={sorted} onClose={() => setDialog(null)} /> : null}
       

@@ -25,10 +25,17 @@ export type OutOfTownTrip = {
   notes: string;
   /** Travel notes typed into the sheet's day grid ("Personal", "Flew", "Drove"). */
   travel: string[];
+  /**
+   * Extra-pay status per trip day (ISO date -> color), imported once from the sheet's day grid.
+   * Missing day = not entered yet, "green" = extra pay entered, "yellow" = processed.
+   */
+  pay?: Record<string, DayPay>;
   updatedAt: string;
   /** Soft delete: hidden everywhere, kept in the document so the removal syncs. */
   deleted?: boolean;
 };
+
+export type DayPay = "green" | "yellow";
 
 export type OutOfTownDoc = {
   version: 1;
@@ -48,6 +55,7 @@ type SeedRow = {
   reason?: string;
   notes?: string;
   travel?: string[];
+  pay?: Record<string, string>;
 };
 
 export function seedTrips(): OutOfTownTrip[] {
@@ -61,6 +69,7 @@ export function seedTrips(): OutOfTownTrip[] {
     reason: row.reason ?? "",
     notes: row.notes ?? "",
     travel: Array.isArray(row.travel) ? row.travel : [],
+    ...payField(normalizePay(row.pay)),
     updatedAt: SEED_STAMP,
   }));
 }
@@ -72,6 +81,50 @@ export function seedDoc(): OutOfTownDoc {
 }
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
+
+function normalizePay(value: unknown): Record<string, DayPay> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const out: Record<string, DayPay> = {};
+  for (const [day, v] of Object.entries(value as Record<string, unknown>)) {
+    if (ISO.test(day) && (v === "green" || v === "yellow")) out[day] = v;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+function payField(pay: Record<string, DayPay> | undefined): { pay?: Record<string, DayPay> } {
+  return pay ? { pay } : {};
+}
+
+export function dayPay(trip: Pick<OutOfTownTrip, "pay">, day: string): DayPay | null {
+  return trip.pay?.[day] ?? null;
+}
+
+/** Click cycle, like the Vacation tab status click: not entered -> green -> yellow -> not entered. */
+export function nextDayPay(cur: DayPay | null): DayPay | null {
+  if (cur === null) return "green";
+  if (cur === "green") return "yellow";
+  return null;
+}
+
+export function dayPayLabel(cur: DayPay | null): string {
+  return cur === "green" ? "Extra pay entered" : cur === "yellow" ? "Processed" : "Not entered yet";
+}
+
+/** Trip with one day's extra-pay status changed (null clears it). */
+export function withDayPay(trip: OutOfTownTrip, day: string, value: DayPay | null): OutOfTownTrip {
+  const pay: Record<string, DayPay> = { ...(trip.pay ?? {}) };
+  if (value) pay[day] = value;
+  else delete pay[day];
+  const next: OutOfTownTrip = { ...trip };
+  delete next.pay;
+  return { ...next, ...payField(Object.keys(pay).length ? pay : undefined) };
+}
+
+/** Every day of the trip, start through end. */
+export function tripDays(trip: Pick<OutOfTownTrip, "start" | "end">): string[] {
+  const n = dayCount(trip.start, trip.end);
+  return Array.from({ length: Math.max(0, n) }, (_, i) => addDaysIso(trip.start, i));
+}
 
 function str(value: unknown): string {
   return typeof value === "string" ? value : "";
@@ -95,6 +148,7 @@ export function normalizeTrip(value: unknown, id: string): OutOfTownTrip | null 
     reason: str(r.reason).trim(),
     notes: str(r.notes).trim(),
     travel: Array.isArray(r.travel) ? r.travel.filter((x): x is string => typeof x === "string") : [],
+    ...payField(normalizePay(r.pay)),
     updatedAt: str(r.updatedAt) || SEED_STAMP,
     ...(r.deleted === true ? { deleted: true } : {}),
   };
