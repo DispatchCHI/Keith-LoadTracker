@@ -19,7 +19,6 @@ import {
   reasonKind,
   reasonLabel,
   sortTrips,
-  tripDays,
   tripStatus,
   weekdayOf,
   type OutOfTownTrip,
@@ -59,25 +58,6 @@ function PayLegend({ prefix }: { prefix: string }) {
   );
 }
 
-/** Clickable extra-pay day cells for one trip (each click cycles the color). */
-function PayDays({ trip, today, onCycle, compact = false }: { trip: OutOfTownTrip; today: string; onCycle: CycleDay; compact?: boolean }) {
-  return (
-    <div className={compact ? "oot-pay-days is-compact" : "oot-pay-days"} aria-label={`${trip.driver} extra pay by day`}>
-      {tripDays(trip).map((d) => {
-        const st = dayPay(trip, d);
-        const cls = "oot-pay-day" + (st ? ` oot-pay-${st}` : "") + (d === today ? " is-today" : "") + (weekdayOf(d) === 0 || weekdayOf(d) === 6 ? " is-weekend" : "");
-        const label = `${mwd(d)}: ${dayPayLabel(st)}. Click to change.`;
-        return (
-          <button key={d} type="button" className={cls} title={label} aria-label={label} onClick={() => onCycle(trip, d)}>
-            <small>{"SMTWTFS"[weekdayOf(d)]}</small>
-            <b>{md(d)}</b>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
 function longDay(today: string): string {
   const [y, m, d] = today.split("-").map(Number);
   const wd = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][weekdayOf(today)];
@@ -86,7 +66,7 @@ function longDay(today: string): string {
 
 /* ---------------- Now ---------------- */
 
-function NowView({ trips, today, onEdit, onCycle }: { trips: OutOfTownTrip[]; today: string; onEdit: (t: OutOfTownTrip) => void; onCycle: CycleDay }) {
+function NowView({ trips, today, onEdit }: { trips: OutOfTownTrip[]; today: string; onEdit: (t: OutOfTownTrip) => void }) {
   const out = trips.filter((t) => tripStatus(t, today) === "out").sort((a, b) => a.location.localeCompare(b.location) || a.driver.localeCompare(b.driver));
   const upcoming = trips
     .filter((t) => tripStatus(t, today) === "upcoming" && daysBetween(today, t.start) <= 14)
@@ -123,7 +103,6 @@ function NowView({ trips, today, onEdit, onCycle }: { trips: OutOfTownTrip[]; to
       <div className="oot-cols">
         <div className="oot-main">
           <div className="oot-sec-h"><h2>Out now</h2><span className="oot-muted">{mwd(today)} · grouped by location</span></div>
-          {out.length > 0 ? <PayLegend prefix="oot-pay-legend-now" /> : null}
           {out.length === 0 ? <div className="oot-card oot-empty">Nobody is out of town today.</div> : null}
           {[...groups.entries()].map(([loc, ts]) => (
             <section key={loc} className="oot-loc">
@@ -145,7 +124,6 @@ function NowView({ trips, today, onEdit, onCycle }: { trips: OutOfTownTrip[]; to
                       <div className="oot-dates">{mwd(t.start)} – {mwd(t.end)}<span className="oot-muted"> · {total} day{total === 1 ? "" : "s"}</span></div>
                       <div className="oot-prog"><i style={{ width: `${pct}%` }} /><u style={{ left: `${pct}%` }} /></div>
                       <div className="oot-foot"><span>Day {done} of {total}</span><b className={left === 0 ? "is-today" : ""}>{left === 0 ? "Back today" : left === 1 ? "Back tomorrow" : `Back in ${left} days`}</b></div>
-                      <PayDays trip={t} today={today} onCycle={onCycle} compact />
                       {notesLabel(t) ? <div className="oot-trip-note">{notesLabel(t)}</div> : null}
                     </div>
                   );
@@ -582,7 +560,7 @@ export function OutOfTownScreen() {
           <button key={v.id} type="button" role="tab" aria-selected={view === v.id} className={view === v.id ? "is-on" : ""} onClick={() => setView(v.id)}>{v.label}</button>
         ))}
       </div>
-      {view === "now" ? <NowView trips={sorted} today={today} onEdit={onEdit} onCycle={onCycle} /> : null}
+      {view === "now" ? <NowView trips={sorted} today={today} onEdit={onEdit} /> : null}
       {view === "timeline" ? <TimelineView trips={sorted} today={today} onEdit={onEdit} onCycle={onCycle} /> : null}
       {view === "history" ? <HistoryView trips={sorted} today={today} onEdit={onEdit} /> : null}
       {dialog ? <TripDialog trip={dialog.trip} trips={sorted} onClose={() => setDialog(null)} /> : null}

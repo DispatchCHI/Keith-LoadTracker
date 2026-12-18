@@ -120,12 +120,6 @@ export function withDayPay(trip: OutOfTownTrip, day: string, value: DayPay | nul
   return { ...next, ...payField(Object.keys(pay).length ? pay : undefined) };
 }
 
-/** Every day of the trip, start through end. */
-export function tripDays(trip: Pick<OutOfTownTrip, "start" | "end">): string[] {
-  const n = dayCount(trip.start, trip.end);
-  return Array.from({ length: Math.max(0, n) }, (_, i) => addDaysIso(trip.start, i));
-}
-
 function str(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
