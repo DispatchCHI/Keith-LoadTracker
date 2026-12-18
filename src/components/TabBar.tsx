@@ -5,6 +5,7 @@ import {
   CalendarDays,
   PhoneOff,
   PieChart,
+  Plane,
   Radio,
   Search,
   Users,
@@ -20,6 +21,7 @@ const TABS: { id: TabId; label: string; Icon: LucideIcon }[] = [
   { id: "customers", label: "Customers", Icon: Building2 },
   { id: "analytics", label: "Analytics", Icon: PieChart },
   { id: "dispatch", label: "Dispatch", Icon: Radio },
+  { id: "outoftown", label: "Out Of Town", Icon: Plane },
 ];
 
 export function TabBar({

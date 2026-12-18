@@ -18,6 +18,7 @@ import { LoginScreen } from "./screens/LoginScreen";
 import { AnalyticsScreen } from "./screens/AnalyticsScreen";
 import { SearchScreen } from "./screens/SearchScreen";
 import { DispatchScreen } from "./screens/DispatchScreen";
+import { OutOfTownScreen } from "./screens/OutOfTownScreen";
 import { clearRetiredTodaySkin } from "./lib/retiredTodaySkin";
 import { YardDeskScreen } from "./screens/YardDeskScreen";
 import { VacationScreen } from "./screens/VacationScreen";
@@ -27,6 +28,7 @@ import { CustomerLanesProvider } from "./store/CustomerLanesContext";
 import { DailyEodProvider } from "./store/DailyEodContext";
 import { DayNotesProvider } from "./store/DayNotesContext";
 import { SaturdayCrewProvider } from "./store/SaturdayCrewContext";
+import { OutOfTownProvider } from "./store/OutOfTownContext";
 import { CustomerTalliesProvider } from "./store/CustomerTalliesContext";
 import { DispatchTalliesProvider } from "./store/DispatchTalliesContext";
 import { DriverGoneProvider } from "./store/DriverGoneContext";
@@ -98,7 +100,7 @@ function Shell() {
     setJustEditedId(id);
     setOverlay(null);
     if (date) setFeedDate(date);
-    if (tab === "analytics" || tab === "vacation" || tab === "driver" || tab === "calloffs" || tab === "customers" || tab === "dispatch") return;
+    if (tab === "analytics" || tab === "vacation" || tab === "driver" || tab === "calloffs" || tab === "customers" || tab === "dispatch" || tab === "outoftown") return;
     setTab("today");
   };
 
@@ -183,6 +185,8 @@ function Shell() {
           {tab === "vacation" ? <VacationScreen /> : null}
 
           {tab === "dispatch" ? <DispatchScreen /> : null}
+
+          {tab === "outoftown" ? <OutOfTownScreen /> : null}
         </div>
       </div>
 
@@ -255,9 +259,11 @@ export default function App() {
                     <CustomerTalliesProvider>
                     <DayNotesProvider>
                       <SaturdayCrewProvider>
+                      <OutOfTownProvider>
                       <Gate>
                         <Shell />
                       </Gate>
+                      </OutOfTownProvider>
                       </SaturdayCrewProvider>
                     </DayNotesProvider>
                     </CustomerTalliesProvider>

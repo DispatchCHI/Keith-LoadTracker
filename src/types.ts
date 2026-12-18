@@ -36,4 +36,5 @@ export type TabId =
   | "driver"
   | "vacation"
   | "calloffs"
-  | "dispatch";
+  | "dispatch"
+  | "outoftown";

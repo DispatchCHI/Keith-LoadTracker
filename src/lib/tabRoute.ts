@@ -11,6 +11,7 @@ const TAB_SLUGS: Record<Exclude<TabId, "today">, string> = {
   vacation: "vacation",
   calloffs: "calloffs",
   dispatch: "dispatch",
+  outoftown: "outoftown",
 };
 
 const SLUG_TO_TAB: Record<string, TabId> = {
@@ -21,6 +22,7 @@ const SLUG_TO_TAB: Record<string, TabId> = {
   vacation: "vacation",
   calloffs: "calloffs",
   dispatch: "dispatch",
+  outoftown: "outoftown",
 };
 
 type LocationBits = {
