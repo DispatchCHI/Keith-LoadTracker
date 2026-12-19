@@ -35,9 +35,12 @@ import {
   type DriverTabGroup,
 } from "../lib/driverRoster";
 import {
-  effectiveRosterStatus,
   vacationNamesOnDate,
 } from "../lib/rosterVacation";
+import {
+  effectiveRosterStatusWithOutOfTown,
+  outOfTownRosterEntriesOnDate,
+} from "../lib/rosterOutOfTown";
 import { allotmentForName, yearlyAllotmentUses } from "../lib/rosterAllotment";
 import { vacationDaysLeftForDriver } from "../lib/driverVacation";
 import { makeRosterNameResolver } from "../lib/rosterVacation";
@@ -50,6 +53,7 @@ import { useDriverRoster } from "../store/DriverRosterContext";
 import { useDrivers } from "../store/DriversContext";
 import { useLoads } from "../store/LoadsContext";
 import { useVacation } from "../store/VacationContext";
+import { useOutOfTown } from "../store/OutOfTownContext";
 import { useSatWorklistSettings } from "../hooks/useSatWorklistSettings";
 import { useSatSignups } from "../hooks/useSatSignups";
 import { matchSatSignups } from "../lib/satSignups";
@@ -361,6 +365,7 @@ export function DriverScreen() {
   } = useDriverRoster();
   const gone = useDriverGone();
   const vacation = useVacation();
+  const { trips: outOfTownTrips } = useOutOfTown();
   const { rows: callOffRows } = useCallOffLog();
   const { manualOffs } = useDrivers();
   const { loads } = useLoads();
@@ -402,6 +407,14 @@ export function DriverScreen() {
     () => (kind === "full" ? vacationNamesOnDate(vacation.store, asOf, yard) : []),
     [kind, vacation.store, asOf, yard],
   );
+  // Out Of Town trips covering the as-of day -> those Full Roster drivers show OOT (derived).
+  const outOfTownIds = useMemo(
+    () =>
+      kind === "full"
+        ? new Set(outOfTownRosterEntriesOnDate(store, outOfTownTrips, asOf).map((entry) => entry.id))
+        : new Set<string>(),
+    [kind, store, outOfTownTrips, asOf],
+  );
   const allotmentUses = useMemo(
     () => (kind === "full" ? yearlyAllotmentUses(callOffRows, manualOffs, yearOfISO(today)) : []),
     [kind, callOffRows, manualOffs, today],
@@ -410,10 +423,17 @@ export function DriverScreen() {
     () =>
       kind === "full"
         ? fullRosterTally(entries, {
-            treatAsUnavailable: (entry) => effectiveRosterStatus(entry, vacationNames).onVacation,
+            treatAsUnavailable: (entry) => {
+              const effective = effectiveRosterStatusWithOutOfTown(
+                entry,
+                vacationNames,
+                outOfTownIds.has(entry.id),
+              );
+              return effective.onVacation || effective.source === "out-of-town";
+            },
           })
         : null,
-    [kind, entries, vacationNames],
+    [kind, entries, vacationNames, outOfTownIds],
   );
   // Effective date: a saved Planning Saturday in the past is ignored.
   const satDate = satDateForYard(store, yard, { today });
@@ -506,7 +526,11 @@ export function DriverScreen() {
       kind !== "full"
         ? []
         : entries.map((entry) => {
-            const effective = effectiveRosterStatus(entry, vacationNames);
+            const effective = effectiveRosterStatusWithOutOfTown(
+              entry,
+              vacationNames,
+              outOfTownIds.has(entry.id),
+            );
             return {
               entry,
               out:
@@ -514,6 +538,7 @@ export function DriverScreen() {
                 Boolean(effective.onVacation),
               storedOut: rosterStatusRemovesFromAvailable(entry.status),
               onVacation: Boolean(effective.onVacation),
+              outOfTown: effective.source === "out-of-town",
               allot: allotmentForName(entry.name, allotmentUses, resolveRosterName),
               vacation: vacationDaysLeftForDriver({
                 name: entry.name,
@@ -535,7 +560,7 @@ export function DriverScreen() {
                 }),
             };
           }),
-    [kind, entries, vacationNames, vacation.store.entries, allotmentUses, callOffRows, manualOffs, weekPayById, customerLanes, asOf, today, resolveRosterName],
+    [kind, entries, vacationNames, outOfTownIds, vacation.store.entries, allotmentUses, callOffRows, manualOffs, weekPayById, customerLanes, asOf, today, resolveRosterName],
   );
   // Keep the open pop-out on the live roster row so a rename/EMP # edit shows up.
   const notesDriver = useMemo(

@@ -49,6 +49,7 @@ import { liveSheetFromRoster } from "../lib/rosterAvailability";
 import { useCallOffLog } from "./CallOffLogContext";
 import { useDriverRoster } from "./DriverRosterContext";
 import { useVacation } from "./VacationContext";
+import { useOutOfTown } from "./OutOfTownContext";
 import {
   addManualOff as insertManualOff,
   deletedManualKey,
@@ -94,6 +95,9 @@ export function DriversProvider({ children }: { children: ReactNode }) {
   const { configured, session } = useAuth();
   const { store: rosterStore } = useDriverRoster();
   const { store: vacationStore } = useVacation();
+  const { trips: outOfTownTrips } = useOutOfTown();
+  const outOfTownRef = useRef(outOfTownTrips);
+  outOfTownRef.current = outOfTownTrips;
   const {
     offs,
     rows: logRows,
@@ -226,6 +230,7 @@ export function DriversProvider({ children }: { children: ReactNode }) {
       const live = liveSheetFromRoster({
         roster: rosterRef.current,
         vacation: vacationRef.current,
+        outOfTown: outOfTownRef.current,
         date: today,
         offs: offsRef.current,
         manuals: manuals[today],
@@ -249,6 +254,7 @@ export function DriversProvider({ children }: { children: ReactNode }) {
       const live = liveSheetFromRoster({
         roster: rosterRef.current,
         vacation: vacationRef.current,
+        outOfTown: outOfTownRef.current,
         date: today,
         offs: offsRef.current,
         manuals: manuals[today],
@@ -281,6 +287,7 @@ export function DriversProvider({ children }: { children: ReactNode }) {
     const live = liveSheetFromRoster({
       roster: rosterStore,
       vacation: vacationStore,
+      outOfTown: outOfTownTrips,
       date: today,
       offs,
       manuals: manuals[today],
@@ -304,6 +311,7 @@ export function DriversProvider({ children }: { children: ReactNode }) {
     persistDays,
     rosterStore,
     vacationStore,
+    outOfTownTrips,
   ]);
 
   useEffect(() => {
@@ -346,6 +354,7 @@ export function DriversProvider({ children }: { children: ReactNode }) {
         liveSheetFromRoster({
           roster: rosterStore,
           vacation: vacationStore,
+          outOfTown: outOfTownTrips,
           date: d,
           offs,
           manuals: manualOffs[d],
@@ -376,7 +385,7 @@ export function DriversProvider({ children }: { children: ReactNode }) {
         manualOffs: manualOffs[date],
       });
     },
-    [days, offs, manualOffs, rosterStore, vacationStore],
+    [days, offs, manualOffs, rosterStore, vacationStore, outOfTownTrips],
   );
 
   const callOffsOn = useCallback(
@@ -412,7 +421,7 @@ export function DriversProvider({ children }: { children: ReactNode }) {
       }
       persistDays(applyManualsToStoredDay(readDayStore(), live, date, today, now));
     },
-    [applySheetWithManuals, offs, persistDays, rosterStore, vacationStore],
+    [applySheetWithManuals, offs, persistDays, rosterStore, vacationStore, outOfTownTrips],
   );
 
   const addManualOff = useCallback(

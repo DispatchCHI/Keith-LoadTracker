@@ -252,6 +252,7 @@ export default function App() {
               <DriverGoneProvider>
               <DriverNotesProvider>
                 <CallOffLogProvider>
+                  <OutOfTownProvider>
                   <DriversProvider>
                     <CustomerLanesProvider>
                     <DailyEodProvider>
@@ -259,11 +260,9 @@ export default function App() {
                     <CustomerTalliesProvider>
                     <DayNotesProvider>
                       <SaturdayCrewProvider>
-                      <OutOfTownProvider>
                       <Gate>
                         <Shell />
                       </Gate>
-                      </OutOfTownProvider>
                       </SaturdayCrewProvider>
                     </DayNotesProvider>
                     </CustomerTalliesProvider>
@@ -271,6 +270,7 @@ export default function App() {
                     </DailyEodProvider>
                     </CustomerLanesProvider>
                   </DriversProvider>
+                  </OutOfTownProvider>
                 </CallOffLogProvider>
               </DriverNotesProvider>
               </DriverGoneProvider>

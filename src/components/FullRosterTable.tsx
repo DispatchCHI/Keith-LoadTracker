@@ -23,6 +23,8 @@ export type FullRosterRowData = {
   out: boolean;
   storedOut: boolean;
   onVacation: boolean;
+  /** Out Of Town trip covers the as-of day and OOT is the shown status (derived). */
+  outOfTown?: boolean;
   allot: DriverAllotment;
   vacation: DriverVacationLeft;
   week: WeekPay;
@@ -268,6 +270,7 @@ function FullRosterRow({
   onNotes,
 }: RowProps) {
   const { entry, out, storedOut, onVacation, allot, vacation, week } = row;
+  const outOfTown = Boolean(row.outOfTown) && !onVacation;
   const [editing, setEditing] = useState(false);
   const [truck, setTruck] = useState(entry.assignedTruck ?? "");
   const [truckError, setTruckError] = useState<string | null>(null);
@@ -375,6 +378,11 @@ function FullRosterRow({
               Vac
             </span>
           ) : null}
+          {outOfTown ? (
+            <span className="drv-vac-from drv-oot-from" title="Scheduled on the Out Of Town tab this day">
+              OOT
+            </span>
+          ) : null}
           {yos !== null ? (
             <span
               className="drv-yos-tag"
@@ -442,13 +450,18 @@ function FullRosterRow({
         </td>
         <td className="drv-tbl-c-status" data-label="Status">
           <select
-            className={storedOut || onVacation ? "drv-status-select is-out" : "drv-status-select"}
-            value={entry.status ?? ""}
+            className={storedOut || onVacation || outOfTown ? "drv-status-select is-out" : "drv-status-select"}
+            value={outOfTown && !entry.status ? "oot" : entry.status ?? ""}
             aria-label={`Unavailability for ${entry.name}`}
+            title={
+              outOfTown
+                ? "Out of town on the Out Of Town tab this day. Clears by itself when the trip ends."
+                : undefined
+            }
             onClick={stop}
             onChange={(event) => onStatus(entry.id, event.target.value || null)}
           >
-            <option value="">{onVacation ? "No mark" : "Available"}</option>
+            <option value="">{onVacation || outOfTown ? "No mark" : "Available"}</option>
             {ROSTER_UNAVAILABLE_REASONS.map((r) => (
               <option key={r.token} value={r.token}>
                 {r.reason !== r.label ? `${r.label} — ${r.reason}` : r.label}
