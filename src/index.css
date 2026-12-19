@@ -7230,3 +7230,8 @@ body.pickup-dragging * {
   font-size: 12px;
   color: var(--muted);
 }
+/* Full Roster: derived OOT from the Out Of Town tab (same pill shape as the Vacation tag). */
+.drv-oot-from {
+  background: #2a2118;
+  color: #f3c98b;
+}

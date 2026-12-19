@@ -31,24 +31,38 @@ import {
 import { isChicagoSaturday } from "./chicagoDate";
 import type { LiveSheet } from "./driverDays";
 import {
-  effectiveRosterStatus,
   rosterNamesMatch,
   vacationNamesOnDate,
 } from "./rosterVacation";
+import {
+  effectiveRosterStatusWithOutOfTown,
+  outOfTownRosterEntriesOnDate,
+  rosterEntryOutOfTown,
+  type OutOfTownRosterTrip,
+} from "./rosterOutOfTown";
 import type { VacationStore } from "./vacationBoard";
+
+const NO_TRIPS: readonly OutOfTownRosterTrip[] = [];
 
 export function chicagoFullRosterTally(
   roster: DriverRosterStore,
   vacation: VacationStore,
   date: string,
+  outOfTown: readonly OutOfTownRosterTrip[] = NO_TRIPS,
 ): FullRosterTally {
+  const ootEntries = outOfTownRosterEntriesOnDate(roster, outOfTown, date);
+  const ootIds = new Set(ootEntries.map((e) => e.id));
   let hired = 0;
   let unavailable = 0;
   for (const yard of DRIVER_ROSTER_YARDS) {
     const names = vacationNamesOnDate(vacation, date, yard);
     for (const entry of entriesForRoster(roster, "full", yard)) {
       hired += 1;
-      const effective = effectiveRosterStatus(entry, names);
+      const effective = effectiveRosterStatusWithOutOfTown(
+        entry,
+        names,
+        rosterEntryOutOfTown(entry, ootIds, ootEntries),
+      );
       if (
         rosterStatusRemovesFromAvailable(effective.status) ||
         effective.onVacation
@@ -69,7 +83,10 @@ export function chicagoSatRosterTally(
   roster: DriverRosterStore,
   vacation: VacationStore,
   date: string,
+  outOfTown: readonly OutOfTownRosterTrip[] = NO_TRIPS,
 ): FullRosterTally {
+  const ootEntries = outOfTownRosterEntriesOnDate(roster, outOfTown, date);
+  const ootIds = new Set(ootEntries.map((e) => e.id));
   let hired = 0;
   let unavailable = 0;
   for (const yard of DRIVER_ROSTER_YARDS) {
@@ -85,7 +102,11 @@ export function chicagoSatRosterTally(
       hired += 1;
       const full = fullByName.get(entry.name.trim().toLowerCase());
       const statusSource = full ?? entry;
-      const effective = effectiveRosterStatus(statusSource, names);
+      const effective = effectiveRosterStatusWithOutOfTown(
+        statusSource,
+        names,
+        rosterEntryOutOfTown(statusSource, ootIds, ootEntries),
+      );
       if (
         rosterStatusRemovesFromAvailable(effective.status) ||
         effective.onVacation
@@ -105,9 +126,11 @@ export function rosterUnavailableEntries(
   roster: DriverRosterStore,
   vacation: VacationStore,
   date: string,
-  opts?: { kind?: "full" | "sat" },
+  opts?: { kind?: "full" | "sat"; outOfTown?: readonly OutOfTownRosterTrip[] },
 ): DriverRosterEntry[] {
   const kind = opts?.kind ?? "full";
+  const ootEntries = outOfTownRosterEntriesOnDate(roster, opts?.outOfTown ?? NO_TRIPS, date);
+  const ootIds = new Set(ootEntries.map((e) => e.id));
   const out: DriverRosterEntry[] = [];
   for (const yard of DRIVER_ROSTER_YARDS) {
     const names = vacationNamesOnDate(vacation, date, yard);
@@ -121,7 +144,11 @@ export function rosterUnavailableEntries(
       for (const entry of entriesForRoster(roster, "sat", yard)) {
         const full = fullByName.get(entry.name.trim().toLowerCase());
         const statusSource = full ?? entry;
-        const effective = effectiveRosterStatus(statusSource, names);
+        const effective = effectiveRosterStatusWithOutOfTown(
+          statusSource,
+          names,
+          rosterEntryOutOfTown(statusSource, ootIds, ootEntries),
+        );
         if (rosterStatusRemovesFromAvailable(effective.status) || effective.onVacation) {
           // Sat rows do not store the mark. Carry the Full Roster status so
           // Workmans Comp stays distinguishable from OOT and Vacation.
@@ -131,7 +158,11 @@ export function rosterUnavailableEntries(
       continue;
     }
     for (const entry of entriesForRoster(roster, "full", yard)) {
-      const effective = effectiveRosterStatus(entry, names);
+      const effective = effectiveRosterStatusWithOutOfTown(
+        entry,
+        names,
+        rosterEntryOutOfTown(entry, ootIds, ootEntries),
+      );
       if (rosterStatusRemovesFromAvailable(effective.status) || effective.onVacation) {
         out.push({ ...entry, status: effective.status });
       }
@@ -140,12 +171,25 @@ export function rosterUnavailableEntries(
   return out;
 }
 
-export function rosterOotNames(roster: DriverRosterStore): string[] {
+export function rosterOotNames(
+  roster: DriverRosterStore,
+  outOfTown: readonly OutOfTownRosterTrip[] = NO_TRIPS,
+  date?: string,
+): string[] {
   const names: string[] = [];
   const seen = new Set<string>();
   for (const yard of DRIVER_ROSTER_YARDS) {
     for (const entry of entriesForRoster(roster, "full", yard)) {
       if ((entry.status ?? "").toLowerCase() !== "oot") continue;
+      const key = entry.name.trim().toLowerCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      names.push(entry.name);
+    }
+  }
+  // Drivers on an Out Of Town trip this day (derived, same as Full Roster auto-OOT).
+  if (date) {
+    for (const entry of outOfTownRosterEntriesOnDate(roster, outOfTown, date)) {
       const key = entry.name.trim().toLowerCase();
       if (!key || seen.has(key)) continue;
       seen.add(key);
@@ -188,13 +232,17 @@ export function liveSheetFromRoster(input: {
   offs: readonly CallOffRow[];
   manuals?: readonly ManualCallOff[];
   saturdayUsesWeekdayBase: boolean;
+  /** Out Of Town trips; drivers on a trip this date count as OOT (derived). */
+  outOfTown?: readonly OutOfTownRosterTrip[];
 }): LiveSheet {
+  const outOfTown = input.outOfTown ?? NO_TRIPS;
   const saturday = isChicagoSaturday(input.date);
   const tally = saturday
-    ? chicagoSatRosterTally(input.roster, input.vacation, input.date)
-    : chicagoFullRosterTally(input.roster, input.vacation, input.date);
+    ? chicagoSatRosterTally(input.roster, input.vacation, input.date, outOfTown)
+    : chicagoFullRosterTally(input.roster, input.vacation, input.date, outOfTown);
   const unavailable = rosterUnavailableEntries(input.roster, input.vacation, input.date, {
     kind: saturday ? "sat" : "full",
+    outOfTown,
   });
   return {
     // Working headcount after status / OOT / VAC. Available math subtracts leftover offs from this.
@@ -208,7 +256,7 @@ export function liveSheetFromRoster(input: {
     // saturday-weekday / Full Roster rules — even if a caller still passes true.
     saturdayUsesWeekdayBase: saturday ? false : input.saturdayUsesWeekdayBase,
     offs: dropOffsAlreadyUnavailable(input.offs, unavailable),
-    ootNames: rosterOotNames(input.roster),
+    ootNames: rosterOotNames(input.roster, outOfTown, input.date),
     manualOffs: dropManualsAlreadyUnavailable(input.manuals, unavailable),
   };
 }
