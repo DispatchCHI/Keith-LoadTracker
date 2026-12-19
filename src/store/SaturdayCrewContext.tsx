@@ -8,7 +8,11 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { attachCloudRefresh, attachCrewTableRealtime } from "../lib/cloudRefresh";
+import {
+  attachCloudRefresh,
+  attachCrewTableRealtime,
+  isDispatchBoardRowEvent,
+} from "../lib/cloudRefresh";
 import { DISPATCH_POLL_TABS, pollWhenTabs } from "../lib/cloudRefreshTabs";
 import {
   addVacationDay,
@@ -139,9 +143,15 @@ export function SaturdayCrewProvider({ children }: { children: ReactNode }) {
     const stopPoll = attachCloudRefresh(() => {
       void refresh();
     }, { shouldPoll: pollWhenTabs(DISPATCH_POLL_TABS) });
-    const stopRealtime = attachCrewTableRealtime("dispatch-board", ["dispatch_board"], () => {
-      void refresh();
-    });
+    const stopRealtime = attachCrewTableRealtime(
+      "dispatch-board",
+      ["dispatch_board"],
+      () => {
+        void refresh();
+      },
+      // Out Of Town (year -1) shares this table; its edits never change a dispatch board.
+      isDispatchBoardRowEvent,
+    );
     return () => {
       stopPoll();
       stopRealtime();

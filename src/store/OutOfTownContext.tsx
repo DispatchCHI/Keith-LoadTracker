@@ -8,14 +8,17 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { attachCloudRefresh, attachCrewTableRealtime } from "../lib/cloudRefresh";
 import {
-  mergeDocs,
+  attachCloudRefresh,
+  attachCrewTableRealtime,
+  dispatchBoardEventYear,
+  type DispatchBoardChangePayload,
+} from "../lib/cloudRefresh";
+import {
   nextDayPay,
   dayPay,
   seedDoc,
   withDayPay,
-  withSeed,
   type DayPay,
   type OutOfTownDoc,
   type OutOfTownTrip,
@@ -26,6 +29,12 @@ import {
   upsertCloudDoc,
   writeLocalDoc,
 } from "../lib/outOfTownCloud";
+import {
+  createAutoUploadGuard,
+  planRefresh,
+  planUpload,
+  sameTrips,
+} from "../lib/outOfTownSync";
 import { useAuth } from "./AuthContext";
 
 export type TripInput = {
@@ -46,6 +55,12 @@ type OutOfTownValue = {
   cycleDayPay: (id: string, day: string) => void;
 };
 
+/** True when a dispatch_board realtime event is known to be a row other than Out Of Town (year -1). */
+function isOtherDispatchRow(payload: DispatchBoardChangePayload): boolean {
+  const year = dispatchBoardEventYear(payload);
+  return year !== null && year !== -1;
+}
+
 const OutOfTownContext = createContext<OutOfTownValue | null>(null);
 
 export function OutOfTownProvider({ children }: { children: ReactNode }) {
@@ -63,21 +78,30 @@ export function OutOfTownProvider({ children }: { children: ReactNode }) {
     setDoc(next);
   }, []);
 
+  // Pauses automatic uploads if they ever start repeating without a user edit.
+  const autoUploadGuard = useRef(createAutoUploadGuard());
+
   const upload = useCallback(
-    async (next: OutOfTownDoc) => {
+    async (next: OutOfTownDoc, opts?: { auto?: boolean }) => {
       if (!cloud) return;
       // Re-read first and merge per trip, so a save from another desk since our
       // last pull is not overwritten by this whole-document write.
       const pulled = await fetchCloudDoc();
       if (!pulled.ok) return;
-      let toWrite = next;
-      if (pulled.doc) {
-        const merged = mergeDocs(next, withSeed(pulled.doc));
-        if (JSON.stringify(merged.trips) !== JSON.stringify(next.trips) && docRef.current === next) persist(merged);
-        toWrite = { ...merged, updatedAt: next.updatedAt };
+      const plan = planUpload(next, pulled.doc, docRef.current);
+      if (plan.adopt) persist(plan.adopt);
+      if (!plan.write) {
+        // Cloud already holds these trips: nothing to write (and no realtime echo).
+        const settled = plan.adopt ?? (sameTrips(docRef.current.trips, next.trips) ? next : null);
+        if (settled && sameTrips(docRef.current.trips, settled.trips)) dirtyRef.current = false;
+        return;
       }
-      const ok = await upsertCloudDoc(toWrite, user?.id ?? null);
-      if (ok && docRef.current === next) dirtyRef.current = false;
+      if (opts?.auto && !autoUploadGuard.current.allow()) {
+        console.warn("out of town: automatic uploads paused after repeated writes");
+        return;
+      }
+      const ok = await upsertCloudDoc(plan.write, user?.id ?? null);
+      if (ok && sameTrips(docRef.current.trips, plan.write.trips)) dirtyRef.current = false;
     },
     [cloud, persist, user?.id],
   );
@@ -89,15 +113,16 @@ export function OutOfTownProvider({ children }: { children: ReactNode }) {
     const local = docRef.current;
     if (!pulled.doc) {
       // First desk to open the page seeds the shared row.
-      await upload(local);
+      await upload(local, { auto: true });
       return;
     }
-    const remote = withSeed(pulled.doc);
-    const merged = mergeDocs(local, remote);
-    const differsFromRemote = JSON.stringify(merged.trips) !== JSON.stringify(remote.trips);
-    if (JSON.stringify(merged.trips) !== JSON.stringify(local.trips)) persist(merged);
-    if (differsFromRemote || dirtyRef.current) {
-      await upload({ ...merged, updatedAt: new Date().toISOString() });
+    const plan = planRefresh(local, pulled.doc);
+    if (plan.adoptMerged && docRef.current === local) persist(plan.merged);
+    if (plan.upload) {
+      await upload({ ...plan.merged, updatedAt: new Date().toISOString() }, { auto: true });
+    } else if (dirtyRef.current && sameTrips(docRef.current.trips, plan.remote.trips)) {
+      // Our unsynced edit is already in the cloud.
+      dirtyRef.current = false;
     }
   }, [cloud, persist, upload]);
 
@@ -119,9 +144,15 @@ export function OutOfTownProvider({ children }: { children: ReactNode }) {
     const stopPoll = attachCloudRefresh(() => {
       void refresh();
     });
-    const stopRealtime = attachCrewTableRealtime("out-of-town", ["dispatch_board"], () => {
-      void refresh();
-    });
+    const stopRealtime = attachCrewTableRealtime(
+      "out-of-town",
+      ["dispatch_board"],
+      () => {
+        void refresh();
+      },
+      // Only the Out Of Town row (year -1) matters here; Dispatch board edits do not.
+      (payload) => !isOtherDispatchRow(payload),
+    );
     return () => {
       stopPoll();
       stopRealtime();
@@ -137,6 +168,7 @@ export function OutOfTownProvider({ children }: { children: ReactNode }) {
         updatedAt: now,
       };
       dirtyRef.current = true;
+      autoUploadGuard.current.reset();
       persist(next);
       tailRef.current = tailRef.current.then(() => upload(docRef.current), () => upload(docRef.current));
     },

@@ -121,6 +121,34 @@ export function attachCloudRefresh(
   };
 }
 
+/** postgres_changes payload (only the fields callers filter on). */
+export type DispatchBoardChangePayload = {
+  eventType?: string;
+  new?: Record<string, unknown> | null;
+  old?: Record<string, unknown> | null;
+};
+
+export type CrewTableRealtimeFilter = (payload: DispatchBoardChangePayload, table: string) => boolean;
+
+/**
+ * Row year of a dispatch_board realtime event, or null when unknown.
+ * Default replica identity: INSERT/UPDATE carry the full new row; UPDATE/DELETE carry
+ * only the primary key (year) in old.
+ */
+export function dispatchBoardEventYear(payload: DispatchBoardChangePayload): number | null {
+  for (const row of [payload?.new, payload?.old]) {
+    const year = row && typeof row === "object" ? (row as { year?: unknown }).year : undefined;
+    if (typeof year === "number" && Number.isFinite(year)) return year;
+    if (typeof year === "string" && year.trim() !== "" && Number.isFinite(Number(year))) return Number(year);
+  }
+  return null;
+}
+
+/** Dispatch / Saturday board listener filter: ignore changes to the Out Of Town row (year -1). */
+export function isDispatchBoardRowEvent(payload: DispatchBoardChangePayload): boolean {
+  return dispatchBoardEventYear(payload) !== -1;
+}
+
 /**
  * Subscribe to postgres_changes on crew tables so other desks see edits
  * immediately. Events are funneled through scheduleCloudRefresh so a burst
@@ -131,6 +159,8 @@ export function attachCrewTableRealtime(
   channelName: string,
   tables: string[],
   onChange: CloudRefreshFn,
+  /** Optional: return false to ignore an event (no refresh). */
+  accept?: CrewTableRealtimeFilter,
 ): () => void {
   const supabase = getSupabase();
   if (!supabase || !tables.length) return () => {};
@@ -140,7 +170,8 @@ export function attachCrewTableRealtime(
     channel = channel.on(
       "postgres_changes",
       { event: "*", schema: "public", table },
-      () => {
+      (payload: DispatchBoardChangePayload) => {
+        if (accept && !accept(payload, table)) return;
         scheduleCloudRefresh(onChange);
       },
     );
