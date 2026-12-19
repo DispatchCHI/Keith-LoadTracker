@@ -21,6 +21,7 @@ import { useDrivers } from "../store/DriversContext";
 import { driverTypeForName } from "../lib/driverType";
 import { RosterPersonName } from "./DriverTypeTag";
 import { useVacation } from "../store/VacationContext";
+import { useOutOfTown } from "../store/OutOfTownContext";
 import "./drivers-card.css";
 
 const CALL_OFF_KIND_BUTTON_STYLE: Record<
@@ -88,6 +89,7 @@ export function DriversCard({
   } = useDrivers();
   const { rows: callOffLogRows } = useCallOffLog();
   const vacation = useVacation();
+  const { trips: outOfTownTrips } = useOutOfTown();
   const { store: rosterStore } = useDriverRoster();
   const vacationNames = useMemo(
     () => vacationNamesOnDateAllYards(vacation.store, viewed),
@@ -99,7 +101,7 @@ export function DriversCard({
     const onVacation = new Set(vacationNames.map((name) => name.trim().toLowerCase()));
     const seen = new Set<string>();
     const names: string[] = [];
-    for (const entry of rosterUnavailableEntries(rosterStore, vacation.store, viewed, { kind })) {
+    for (const entry of rosterUnavailableEntries(rosterStore, vacation.store, viewed, { kind, outOfTown: outOfTownTrips })) {
       const status = (entry.status ?? "").trim().toLowerCase();
       if (status === "oot" || status === "vac") continue;
       const key = entry.name.trim().toLowerCase();
@@ -109,7 +111,7 @@ export function DriversCard({
     }
     names.sort((a, b) => a.localeCompare(b, "en", { sensitivity: "base" }));
     return names;
-  }, [showUnavailable, sunday, saturday, vacationNames, rosterStore, vacation.store, viewed]);
+  }, [showUnavailable, sunday, saturday, vacationNames, rosterStore, vacation.store, viewed, outOfTownTrips]);
   const [open, setOpen] = useState(!collapsible);
   const dayAvail = availabilityOn(viewed);
   const avg = ytdAverage(today);

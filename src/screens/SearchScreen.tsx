@@ -22,12 +22,14 @@ import {
 } from "../lib/rosterAllotment";
 import { yearsOfService, yearsOfServiceLabel } from "../lib/rosterHireDate";
 import { rosterEntryOnVacation, vacationNamesOnDate } from "../lib/rosterVacation";
+import { outOfTownRosterIdsOnDate } from "../lib/rosterOutOfTown";
 import { sanitizeTruck } from "../lib/truck";
 import { useCallOffLog } from "../store/CallOffLogContext";
 import { useDriverRoster } from "../store/DriverRosterContext";
 import { useDrivers } from "../store/DriversContext";
 import { useLoads } from "../store/LoadsContext";
 import { useVacation } from "../store/VacationContext";
+import { useOutOfTown } from "../store/OutOfTownContext";
 
 type SearchScreenProps = {
   editingId?: string | null;
@@ -44,6 +46,7 @@ export function SearchScreen({
   const year = yearOfISO(today);
   const { loads, loadsOn } = useLoads();
   const { store: roster } = useDriverRoster();
+  const { trips: outOfTownTrips } = useOutOfTown();
   const { rows: callOffRows, addRow, editRow, removeRow } = useCallOffLog();
   const { manualOffs, removeManualOff } = useDrivers();
   const vacation = useVacation();
@@ -133,6 +136,9 @@ export function SearchScreen({
         selected,
         vacationNamesOnDate(vacation.store, today, selected.yard),
       )
+    : false;
+  const outOfTownToday = selected
+    ? outOfTownRosterIdsOnDate(roster, outOfTownTrips, today).has(selected.id)
     : false;
   const years = selected ? yearsOfService(selected.hireDate, today) : null;
   const identityParts = selected
@@ -310,6 +316,11 @@ export function SearchScreen({
               ) : null}
             </div>
             {onVacation ? <span className="search-vac">Vac this week</span> : null}
+            {outOfTownToday ? (
+              <span className="search-vac" title="Scheduled on the Out Of Town tab today">
+                OOT today
+              </span>
+            ) : null}
           </div>
 
           <div className="search-stats">
