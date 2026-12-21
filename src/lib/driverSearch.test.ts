@@ -114,3 +114,37 @@ describe("loadsForDriverName", () => {
     ]);
   });
 });
+
+describe("1.1.90 Search time off rolling call-offs", () => {
+  const base = {
+    name: "Ann Lee",
+    logRows: [
+      log("Ann Lee", "2026-11-20", "Call Off"),
+      log("Ann Lee", "2026-02-10", "Call Off"),
+      log("Ann Lee", "2026-09-12", "P-Day"),
+      log("Ann Lee", "2027-01-03", "ok'd off"),
+    ],
+    manuals: { "2026-10-05": [{ name: "Ann Lee", kind: "call-off" as const }] },
+    vacation: emptyVacationStore(),
+  };
+
+  it("lists previous-year call-offs still inside the rolling 12 months in Jan 2027", () => {
+    const rows = driverTimeOffRows({ ...base, year: 2027, asOf: "2027-01-04" });
+    expect(rows.map((row) => `${row.start} ${row.reason}`)).toEqual([
+      "2027-01-03 ok'd off",
+      "2026-11-20 Call Off",
+      "2026-10-05 Call Off",
+      "2026-02-10 Call Off",
+    ]);
+  });
+
+  it("drops previous-year call-offs once they pass 12 months, and never pulls in old P-days", () => {
+    const rows = driverTimeOffRows({ ...base, year: 2027, asOf: "2027-02-10" });
+    expect(rows.map((row) => row.start)).toEqual(["2027-01-03", "2026-11-20", "2026-10-05"]);
+  });
+
+  it("without asOf keeps the calendar-year list", () => {
+    const rows = driverTimeOffRows({ ...base, year: 2027 });
+    expect(rows.map((row) => row.start)).toEqual(["2027-01-03"]);
+  });
+});
