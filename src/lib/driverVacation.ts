@@ -17,7 +17,7 @@
  * weekday the board does not already cover.
  */
 
-import { addDays, isValidISODate, weekdayOfISO, yearOfISO } from "./chicagoDate";
+import { addDays, formatMonthDayYear, isValidISODate, parseISODate, weekdayOfISO } from "./chicagoDate";
 import { callOffKindFromReason } from "./driverAvailability";
 import type { CallOffLogEntry } from "./callOffLog";
 import type { ManualOffsStore } from "./manualCallOffs";
@@ -44,9 +44,56 @@ export type DriverVacationLeft = {
   usedDays: number;
   /** Null when the hire date is missing. */
   left: number | null;
+  /** Anniversary year the used days were counted in. Null when unknown. */
+  periodStart: string | null;
+  periodEnd: string | null;
 };
 
-function addWeekdays(start: string, end: string, year: number, into: Set<string>): void {
+function isLeapYear(year: number): boolean {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+/** Hire anniversary in a calendar year. Feb 29 lands on Mar 1 in non-leap years, matching yearsOfService. */
+function anniversaryInYear(hireDate: string, year: number): string {
+  const { m, d } = parseISODate(hireDate);
+  const day = m === 2 && d === 29 && !isLeapYear(year) ? 1 : d;
+  const month = m === 2 && d === 29 && !isLeapYear(year) ? 3 : m;
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+export type VacationAnniversaryYear = {
+  /** Inclusive first day of the driver's current vacation year. */
+  start: string;
+  /** Exclusive end: the next anniversary, when used days reset. */
+  end: string;
+};
+
+/**
+ * Driver vacation year [last anniversary, next anniversary) around asOf.
+ * Before the first anniversary the window starts on the hire date.
+ */
+export function vacationAnniversaryYear(
+  hireDate: string | null | undefined,
+  asOf: string,
+): VacationAnniversaryYear | null {
+  if (!hireDate || !isValidISODate(hireDate) || !isValidISODate(asOf)) return null;
+  if (hireDate > asOf) {
+    return { start: hireDate, end: anniversaryInYear(hireDate, parseISODate(hireDate).y + 1) };
+  }
+  const years = yearsOfService(hireDate, asOf) ?? 0;
+  const hiredYear = parseISODate(hireDate).y;
+  const startYear = hiredYear + years;
+  const start = years === 0 ? hireDate : anniversaryInYear(hireDate, startYear);
+  const end = anniversaryInYear(hireDate, startYear + 1);
+  return { start, end };
+}
+
+function addWeekdays(
+  start: string,
+  end: string,
+  window: VacationAnniversaryYear,
+  into: Set<string>,
+): void {
   if (!isValidISODate(start) || !isValidISODate(end)) return;
   const from = start <= end ? start : end;
   const to = start <= end ? end : start;
@@ -54,7 +101,7 @@ function addWeekdays(start: string, end: string, year: number, into: Set<string>
   for (let day = from; day <= to; day = addDays(day, 1)) {
     guard += 1;
     if (guard > 400) break;
-    if (yearOfISO(day) !== year) continue;
+    if (day < window.start || day >= window.end) continue;
     const dow = weekdayOfISO(day);
     if (dow >= 1 && dow <= 5) into.add(day);
   }
@@ -75,29 +122,41 @@ export function vacationDaysLeftForDriver(input: {
 }): DriverVacationLeft {
   const years = yearsOfService(input.hireDate, input.asOf);
   if (years == null || !isValidISODate(input.asOf)) {
-    return { known: false, years: null, weeks: 0, grantedDays: 0, usedDays: 0, left: null };
+    return {
+      known: false,
+      years: null,
+      weeks: 0,
+      grantedDays: 0,
+      usedDays: 0,
+      left: null,
+      periodStart: null,
+      periodEnd: null,
+    };
   }
-  const year = yearOfISO(input.asOf);
+  const window = vacationAnniversaryYear(input.hireDate, input.asOf) ?? {
+    start: input.asOf,
+    end: input.asOf,
+  };
   const weeks = vacationWeeksForCompletedYears(years);
   const grantedDays = weeks * DRIVER_VACATION_DAYS_PER_WEEK;
   const days = new Set<string>();
   for (const entry of input.entries ?? []) {
     if (!belongs(entry.name, input.name, input.resolveName)) continue;
     const span = vacationSpan(entry);
-    addWeekdays(span.start, span.end, year, days);
+    addWeekdays(span.start, span.end, window, days);
   }
   for (const row of input.logRows ?? []) {
     if (callOffKindFromReason(row.reason) !== "vacation") continue;
     if (!belongs(row.name, input.name, input.resolveName)) continue;
     const end = row.end && isValidISODate(row.end) ? row.end : row.start;
-    addWeekdays(row.start, end, year, days);
+    addWeekdays(row.start, end, window, days);
   }
   for (const [date, list] of Object.entries(input.manuals ?? {})) {
-    if (!isValidISODate(date) || yearOfISO(date) !== year) continue;
+    if (!isValidISODate(date)) continue;
     for (const off of list) {
       if (off.kind !== "vacation") continue;
       if (!belongs(off.name, input.name, input.resolveName)) continue;
-      addWeekdays(date, date, year, days);
+      addWeekdays(date, date, window, days);
     }
   }
   const usedDays = days.size;
@@ -108,5 +167,26 @@ export function vacationDaysLeftForDriver(input: {
     grantedDays,
     usedDays,
     left: Math.max(0, grantedDays - usedDays),
+    periodStart: window.start,
+    periodEnd: window.end,
   };
+}
+
+/** Tooltip for Vac Left: anniversary-year window, e.g. "Jun 15, 2026 – Jun 14, 2027". */
+export function vacationLeftTitle(
+  vacation: Pick<
+    DriverVacationLeft,
+    "known" | "usedDays" | "grantedDays" | "weeks" | "years" | "periodStart" | "periodEnd"
+  >,
+  detail = true,
+): string {
+  if (!vacation.known) return "No start date — vacation days can't be calculated.";
+  const window =
+    vacation.periodStart && vacation.periodEnd
+      ? ` (${formatMonthDayYear(vacation.periodStart)} – ${formatMonthDayYear(addDays(vacation.periodEnd, -1))})`
+      : "";
+  const base = `Vacation days left this anniversary year${window}: ${vacation.usedDays} of ${vacation.grantedDays} used`;
+  if (!detail) return base;
+  const years = vacation.years ?? 0;
+  return `${base}. ${vacation.weeks} week${vacation.weeks === 1 ? "" : "s"} after ${years} completed year${years === 1 ? "" : "s"}. A week is 5 weekdays. Paid-out weeks count as used. Resets on the hire anniversary.`;
 }

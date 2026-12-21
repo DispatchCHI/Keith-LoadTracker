@@ -13,6 +13,7 @@ import {
 } from "./driverRoster";
 import type { ManualOffsStore } from "./manualCallOffs";
 import { rosterNamesMatch } from "./rosterVacation";
+import { allotmentKindFromReason, callOffCountsAsOf } from "./rosterAllotment";
 import type { Load } from "../types";
 import { sundayOnOrBefore, vacationSpan, type VacationStore } from "./vacationBoard";
 
@@ -35,6 +36,17 @@ function overlapsYear(start: string, end: string, year: number): boolean {
   const startYear = yearOfISO(start);
   const endYear = yearOfISO(end);
   return startYear === year || endYear === year || (startYear < year && endYear > year);
+}
+
+function spanTouchesCallOffWindow(start: string, end: string, asOf: string): boolean {
+  if (!isValidISODate(start)) return false;
+  let guard = 0;
+  for (let day = start; day <= end; day = addDays(day, 1)) {
+    if (callOffCountsAsOf(day, asOf)) return true;
+    guard += 1;
+    if (guard > 370) break;
+  }
+  return false;
 }
 
 function coversDate(start: string, end: string, day: string): boolean {
@@ -115,6 +127,12 @@ export function driverTimeOffRows(input: {
   logRows: readonly CallOffLogEntry[];
   manuals: ManualOffsStore;
   vacation: VacationStore;
+  /**
+   * Chicago day the Search file is viewed on. When set, Call Off rows that are
+   * still inside the rolling 12-month call-off window are listed even if they
+   * fall in the previous calendar year. Other reasons stay on the calendar year.
+   */
+  asOf?: string;
 }): DriverTimeOffRow[] {
   const name = input.name.trim();
   if (!name) return [];
@@ -123,7 +141,12 @@ export function driverTimeOffRows(input: {
   for (const row of input.logRows) {
     if (!rosterNamesMatch(name, row.name)) continue;
     const span = spanOf(row.start, row.end);
-    if (!overlapsYear(span.start, span.end, input.year)) continue;
+    const inYear = overlapsYear(span.start, span.end, input.year);
+    const activeCallOff =
+      Boolean(input.asOf) &&
+      allotmentKindFromReason(row.reason) === "call-off" &&
+      spanTouchesCallOffWindow(span.start, span.end, input.asOf as string);
+    if (!inYear && !activeCallOff) continue;
     const reason = row.reason.trim() || "Call Off";
     rows.push({
       id: row.id,
@@ -138,8 +161,12 @@ export function driverTimeOffRows(input: {
     rows.some((row) => row.kind === kind && coversDate(row.start, row.end, day));
 
   for (const [date, list] of Object.entries(input.manuals)) {
-    if (!isValidISODate(date) || yearOfISO(date) !== input.year) continue;
+    if (!isValidISODate(date)) continue;
+    const inYear = yearOfISO(date) === input.year;
     for (const off of list) {
+      const activeCallOff =
+        Boolean(input.asOf) && off.kind === "call-off" && callOffCountsAsOf(date, input.asOf as string);
+      if (!inYear && !activeCallOff) continue;
       if (!rosterNamesMatch(name, off.name)) continue;
       if (logCovers(date, off.kind)) continue;
       rows.push({

@@ -1,4 +1,4 @@
-import { addDays, isValidISODate, yearOfISO } from "./chicagoDate";
+import { addDays, isValidISODate, parseISODate, yearOfISO } from "./chicagoDate";
 import type { CallOffLogEntry } from "./callOffLog";
 import type { ManualOffsStore } from "./manualCallOffs";
 import { nameBelongsToDriver, rosterNameKey } from "./rosterVacation";
@@ -42,22 +42,56 @@ export function allotmentKindFromReason(reason: string): AllotmentKind | null {
   return null;
 }
 
-function daysInRange(start: string, end: string | null, year: number): string[] {
+function expandDays(start: string, end: string | null): string[] {
   if (!isValidISODate(start)) return [];
   const last = end && isValidISODate(end) && end > start ? end : start;
   const out: string[] = [];
   let day = start;
+  let guard = 0;
   while (day <= last) {
-    if (yearOfISO(day) === year) out.push(day);
+    out.push(day);
     day = addDays(day, 1);
-    if (out.length > 370) break;
+    guard += 1;
+    if (guard > 370) break;
   }
   return out;
 }
 
-export function allotmentUsesFromLog(
+function isLeapYear(year: number): boolean {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+/**
+ * Same calendar day one year earlier. Feb 29 maps to Feb 28 in a non-leap year.
+ */
+export function oneYearBefore(iso: string): string {
+  const { y, m, d } = parseISODate(iso);
+  const year = y - 1;
+  const day = m === 2 && d === 29 && !isLeapYear(year) ? 28 : d;
+  return `${year}-${String(m).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+/**
+ * Rolling 12-month call-off window ending on the as-of day: (asOf - 1 year, asOf].
+ * A call-off drops off on its 1-year mark (2026-01-02 is gone on 2027-01-02).
+ * Future-dated call-offs still count while they fall in the as-of calendar year,
+ * the same as before, so a scheduled call-off later this year is not dropped.
+ */
+export function callOffCountsAsOf(date: string, asOf: string): boolean {
+  if (!isValidISODate(date) || !isValidISODate(asOf)) return false;
+  if (date > asOf) return yearOfISO(date) === yearOfISO(asOf);
+  return date > oneYearBefore(asOf);
+}
+
+/** First day still counted in the rolling call-off window (the day after asOf - 1 year). */
+export function callOffWindowStart(asOf: string): string {
+  return addDays(oneYearBefore(asOf), 1);
+}
+
+
+function usesFromLogWhere(
   rows: readonly CallOffLogEntry[],
-  year: number,
+  keep: (date: string, kind: AllotmentKind) => boolean,
 ): AllotmentUse[] {
   const uses: AllotmentUse[] = [];
   for (const row of rows) {
@@ -65,30 +99,44 @@ export function allotmentUsesFromLog(
     if (!kind) continue;
     const name = row.name.trim();
     if (!name) continue;
-    for (const date of daysInRange(row.start, row.end, year)) {
-      uses.push({ name, date, kind });
+    for (const date of expandDays(row.start, row.end)) {
+      if (keep(date, kind)) uses.push({ name, date, kind });
     }
   }
   return uses;
 }
 
-export function allotmentUsesFromManuals(
+function usesFromManualsWhere(
   manuals: ManualOffsStore,
-  year: number,
+  keep: (date: string, kind: AllotmentKind) => boolean,
 ): AllotmentUse[] {
   const uses: AllotmentUse[] = [];
   for (const [date, list] of Object.entries(manuals)) {
-    if (!isValidISODate(date) || yearOfISO(date) !== year) continue;
+    if (!isValidISODate(date)) continue;
     for (const off of list) {
       if (off.kind !== "p-day" && off.kind !== "call-off" && off.kind !== "okd-off") {
         continue;
       }
       const name = off.name.trim();
       if (!name) continue;
-      uses.push({ name, date, kind: off.kind });
+      if (keep(date, off.kind)) uses.push({ name, date, kind: off.kind });
     }
   }
   return uses;
+}
+
+export function allotmentUsesFromLog(
+  rows: readonly CallOffLogEntry[],
+  year: number,
+): AllotmentUse[] {
+  return usesFromLogWhere(rows, (date) => yearOfISO(date) === year);
+}
+
+export function allotmentUsesFromManuals(
+  manuals: ManualOffsStore,
+  year: number,
+): AllotmentUse[] {
+  return usesFromManualsWhere(manuals, (date) => yearOfISO(date) === year);
 }
 
 export function mergeAllotmentUses(lists: readonly AllotmentUse[][]): AllotmentUse[] {
@@ -142,5 +190,24 @@ export function yearlyAllotmentUses(
   return mergeAllotmentUses([
     allotmentUsesFromLog(logRows, year),
     allotmentUsesFromManuals(manuals, year),
+  ]);
+}
+
+/**
+ * Full Roster / Search allotment as of a Chicago day.
+ * P-Day (5) and Ok'd Off stay on the calendar year of asOf (reset Jan 1).
+ * Call-offs (6) use the rolling 12 months ending on asOf.
+ */
+export function allotmentUsesAsOf(
+  logRows: readonly CallOffLogEntry[],
+  manuals: ManualOffsStore,
+  asOf: string,
+): AllotmentUse[] {
+  const year = yearOfISO(asOf);
+  const keep = (date: string, kind: AllotmentKind) =>
+    kind === "call-off" ? callOffCountsAsOf(date, asOf) : yearOfISO(date) === year;
+  return mergeAllotmentUses([
+    usesFromLogWhere(logRows, keep),
+    usesFromManualsWhere(manuals, keep),
   ]);
 }

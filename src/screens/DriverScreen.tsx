@@ -41,7 +41,7 @@ import {
   effectiveRosterStatusWithOutOfTown,
   outOfTownRosterEntriesOnDate,
 } from "../lib/rosterOutOfTown";
-import { allotmentForName, yearlyAllotmentUses } from "../lib/rosterAllotment";
+import { allotmentForName, allotmentUsesAsOf } from "../lib/rosterAllotment";
 import { vacationDaysLeftForDriver } from "../lib/driverVacation";
 import { makeRosterNameResolver } from "../lib/rosterVacation";
 import { weekPayForDriver } from "../lib/loadPay";
@@ -416,7 +416,7 @@ export function DriverScreen() {
     [kind, store, outOfTownTrips, asOf],
   );
   const allotmentUses = useMemo(
-    () => (kind === "full" ? yearlyAllotmentUses(callOffRows, manualOffs, yearOfISO(today)) : []),
+    () => (kind === "full" ? allotmentUsesAsOf(callOffRows, manualOffs, today) : []),
     [kind, callOffRows, manualOffs, today],
   );
   const tally = useMemo(
