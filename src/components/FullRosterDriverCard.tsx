@@ -297,7 +297,7 @@ export function FullRosterDriverCard({
                     ? "drv-allot-tag drv-allot-calloff"
                     : "drv-allot-tag drv-allot-calloff is-empty"
                 }
-                title={`Call-offs left this year (${allot.callOffUsed} used)`}
+                title={`Call-offs left in the past 12 months (${allot.callOffUsed} used)`}
               >
                 Call-off {allot.callOffLeft}
               </span>

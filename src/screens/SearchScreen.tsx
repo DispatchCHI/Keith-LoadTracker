@@ -18,7 +18,7 @@ import {
   CALL_OFF_ALLOTMENT,
   P_DAY_ALLOTMENT,
   allotmentForName,
-  yearlyAllotmentUses,
+  allotmentUsesAsOf,
 } from "../lib/rosterAllotment";
 import { yearsOfService, yearsOfServiceLabel } from "../lib/rosterHireDate";
 import { rosterEntryOnVacation, vacationNamesOnDate } from "../lib/rosterVacation";
@@ -65,8 +65,8 @@ export function SearchScreen({
   const selected = hits.find((hit) => hit.id === pickedId) ?? hits[0] ?? null;
 
   const allotmentUses = useMemo(
-    () => yearlyAllotmentUses(callOffRows, manualOffs, year),
-    [callOffRows, manualOffs, year],
+    () => allotmentUsesAsOf(callOffRows, manualOffs, today),
+    [callOffRows, manualOffs, today],
   );
   const allot = selected ? allotmentForName(selected.name, allotmentUses) : null;
   const timeOff = useMemo(
@@ -75,12 +75,13 @@ export function SearchScreen({
         ? driverTimeOffRows({
             name: selected.name,
             year,
+            asOf: today,
             logRows: callOffRows,
             manuals: manualOffs,
             vacation: vacation.store,
           })
         : [],
-    [selected, year, callOffRows, manualOffs, vacation.store],
+    [selected, year, today, callOffRows, manualOffs, vacation.store],
   );
 
   // 1.1.49: edit / delete a Time off row. Each source keeps its own sync path
@@ -324,13 +325,16 @@ export function SearchScreen({
           </div>
 
           <div className="search-stats">
-            <div className="search-stat search-stat-p">
+            <div className="search-stat search-stat-p" title="Personal days left this calendar year">
               <span>P-Day left</span>
               <b>
                 {allot.pDayLeft} of {P_DAY_ALLOTMENT}
               </b>
             </div>
-            <div className="search-stat search-stat-c">
+            <div
+              className="search-stat search-stat-c"
+              title={`Call-offs left in the past 12 months (${allot.callOffUsed} used)`}
+            >
               <span>Call-off left</span>
               <b>
                 {allot.callOffLeft} of {CALL_OFF_ALLOTMENT}

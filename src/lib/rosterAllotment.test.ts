@@ -95,3 +95,76 @@ describe("yearly allotment", () => {
     });
   });
 });
+
+import {
+  allotmentUsesAsOf,
+  callOffCountsAsOf,
+  callOffWindowStart,
+  oneYearBefore,
+} from "./rosterAllotment";
+
+describe("1.1.90 allotment windows", () => {
+  const rows = [
+    log("Ann Lee", "2026-02-10", "P-Day"),
+    log("Ann Lee", "2026-03-03", "ok'd off"),
+    log("Ann Lee", "2026-01-02", "Call Off"),
+    log("Ann Lee", "2026-11-20", "Call Off"),
+    log("Ann Lee", "2026-12-15", "Call Off"),
+  ];
+  const manuals = {
+    "2026-10-05": [{ name: "Ann Lee", kind: "call-off" as const }],
+    "2026-05-01": [{ name: "Ann Lee", kind: "p-day" as const }],
+  };
+
+  it("on Dec 21 2026 matches the calendar-year counts", () => {
+    const t = allotmentForName("Ann Lee", allotmentUsesAsOf(rows, manuals, "2026-12-21"));
+    expect(t).toEqual({ pDayUsed: 2, callOffUsed: 4, okdOffUsed: 1, pDayLeft: 3, callOffLeft: 2 });
+  });
+
+  it("Jan 1 2027 resets P-days to 5 and OK'd Off to 0 but keeps 2026 call-offs in the rolling year", () => {
+    const t = allotmentForName("Ann Lee", allotmentUsesAsOf(rows, manuals, "2027-01-01"));
+    expect(t.pDayLeft).toBe(5);
+    expect(t.okdOffUsed).toBe(0);
+    expect(t.callOffUsed).toBe(4);
+    expect(t.callOffLeft).toBe(2);
+  });
+
+  it("drops a call-off on its 1-year mark", () => {
+    expect(callOffWindowStart("2027-01-02")).toBe("2026-01-03");
+    expect(callOffCountsAsOf("2026-01-02", "2027-01-01")).toBe(true);
+    expect(callOffCountsAsOf("2026-01-02", "2027-01-02")).toBe(false);
+    expect(callOffCountsAsOf("2026-01-03", "2027-01-02")).toBe(true);
+    const t = allotmentForName("Ann Lee", allotmentUsesAsOf(rows, manuals, "2027-01-02"));
+    expect(t.callOffUsed).toBe(3);
+    const later = allotmentForName("Ann Lee", allotmentUsesAsOf(rows, manuals, "2027-12-16"));
+    expect(later.callOffUsed).toBe(0);
+  });
+
+  it("keeps future-dated call-offs later in the same calendar year", () => {
+    expect(callOffCountsAsOf("2026-12-30", "2026-12-21")).toBe(true);
+    expect(callOffCountsAsOf("2027-01-05", "2026-12-21")).toBe(false);
+    expect(callOffCountsAsOf("2027-03-01", "2027-01-04")).toBe(true);
+  });
+
+  it("handles leap days cleanly", () => {
+    expect(oneYearBefore("2025-02-28")).toBe("2024-02-28");
+    expect(oneYearBefore("2028-02-29")).toBe("2027-02-28");
+    // Feb 29 2024 call-off is still inside on Feb 28 2025 and gone on Mar 1 2025.
+    expect(callOffCountsAsOf("2024-02-29", "2025-02-28")).toBe(true);
+    expect(callOffCountsAsOf("2024-02-29", "2025-03-01")).toBe(false);
+    expect(callOffCountsAsOf("2024-03-01", "2025-02-28")).toBe(true);
+    // Window ending on a leap day.
+    expect(callOffWindowStart("2028-02-29")).toBe("2027-03-01");
+    expect(callOffCountsAsOf("2027-02-28", "2028-02-29")).toBe(false);
+    expect(callOffCountsAsOf("2027-03-01", "2028-02-29")).toBe(true);
+  });
+
+  it("counts only the days of a multi-day call-off inside the rolling window", () => {
+    const uses = allotmentUsesAsOf(
+      [log("Ann Lee", "2025-12-30", "Call Off", "2026-01-03")],
+      {},
+      "2026-12-31",
+    );
+    expect(allotmentForName("Ann Lee", uses).callOffUsed).toBe(3);
+  });
+});

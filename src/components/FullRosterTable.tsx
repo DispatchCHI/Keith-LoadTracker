@@ -9,7 +9,7 @@ import { payTierFromHireDate, payTierLabel } from "../lib/driverPay";
 import { formatPayCents, type WeekPay } from "../lib/loadPay";
 import { yearsOfService, yearsOfServiceLabel } from "../lib/rosterHireDate";
 import type { DriverAllotment } from "../lib/rosterAllotment";
-import type { DriverVacationLeft } from "../lib/driverVacation";
+import { vacationLeftTitle, type DriverVacationLeft } from "../lib/driverVacation";
 import { notesForDriver } from "../lib/driverNotes";
 import { DRIVER_TYPE_LABELS, type DriverType } from "../lib/driverType";
 import { DriverPhoneLink } from "./DriverPhoneLink";
@@ -488,7 +488,7 @@ function FullRosterRow({
             className={
               allot.callOffLeft ? "drv-allot-tag drv-allot-calloff" : "drv-allot-tag drv-allot-calloff is-empty"
             }
-            title={`Call-offs left this year (${allot.callOffUsed} used)`}
+            title={`Call-offs left in the past 12 months (${allot.callOffUsed} used)`}
           >
             {allot.callOffLeft}
           </span>
@@ -510,11 +510,7 @@ function FullRosterRow({
                 ? "drv-allot-tag drv-allot-vac"
                 : "drv-allot-tag drv-allot-vac is-empty"
             }
-            title={
-              vacation.known
-                ? `Vacation days left this year (${vacation.usedDays} of ${vacation.grantedDays} used). ${vacation.weeks} week${vacation.weeks === 1 ? "" : "s"} after ${vacation.years} completed year${vacation.years === 1 ? "" : "s"}. A week is 5 weekdays. Paid-out weeks count as used.`
-                : "No start date — vacation days can't be calculated."
-            }
+            title={vacationLeftTitle(vacation, true)}
           >
             {vacation.known ? vacation.left : "—"}
           </span>
@@ -628,11 +624,7 @@ function FullRosterRow({
                       ? "drv-allot-tag drv-allot-vac"
                       : "drv-allot-tag drv-allot-vac is-empty"
                   }
-                  title={
-                    vacation.known
-                      ? `Vacation days left this year (${vacation.usedDays} of ${vacation.grantedDays} used)`
-                      : "No start date"
-                  }
+                  title={vacation.known ? vacationLeftTitle(vacation, false) : "No start date"}
                 >
                   Vac {vacation.known ? vacation.left : "—"}
                 </span>
