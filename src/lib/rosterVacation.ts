@@ -67,6 +67,17 @@ const FIRST_NAME_ALIASES: Record<string, string> = {
   rob: "robert",
   steve: "steven",
   stevie: "steven",
+  // 1.1.91: Vacation-board nicknames Keith confirmed against the Full Roster.
+  gerry: "gerald",
+  jerry: "gerald",
+  les: "leslie",
+  mickey: "michael",
+  micky: "michael",
+  pat: "patrick",
+  tim: "timothy",
+  timmy: "timothy",
+  zach: "zachary",
+  zack: "zachary",
   tom: "thomas",
   tommy: "thomas",
   tony: "anthony",
@@ -143,6 +154,26 @@ function rosterNamesMatchUncached(a: string, b: string): boolean {
   const fb = rosterNameKey(b);
   if (!fa || !fb) return false;
   if (fa === fb) return true;
+  // Board alias spellings -> roster spelling (keeps any generational suffix).
+  const aa = aliasBoardName(fa);
+  const ab = aliasBoardName(fb);
+  if (aa !== fa || ab !== fb) {
+    if (aa === ab) return true;
+    return rosterNamesMatchKeys(aa, ab, a, b);
+  }
+  return rosterNamesMatchKeys(fa, fb, a, b);
+}
+
+function aliasBoardName(key: string): string {
+  const direct = BOARD_NAME_ALIASES[key];
+  if (direct) return direct;
+  const { base, suffix } = splitNameSuffix(key);
+  const mapped = suffix ? BOARD_NAME_ALIASES[base] : undefined;
+  return mapped ? `${mapped} ${suffix}` : key;
+}
+
+function rosterNamesMatchKeys(fa: string, fb: string, rawA: string, rawB: string): boolean {
+  if (fa === fb) return true;
   // Different (or missing vs present) suffix = different person, even though
   // "bob jones jr" starts with "bob jones".
   const sa = splitNameSuffix(fa);
@@ -158,8 +189,15 @@ function rosterNamesMatchUncached(a: string, b: string): boolean {
     return true;
   }
   if (ta.length < 2 || tb.length < 2) return false;
-  if (!firstNamesMatch(ta[0], tb[0])) return false;
-  return lastNamesMatch(ta[ta.length - 1], tb[tb.length - 1]);
+  const lastA = ta[ta.length - 1];
+  const lastB = tb[tb.length - 1];
+  const lastOk = lastNamesMatch(lastA, lastB) || lastNamesMatchHyphenPart(lastA, lastB);
+  if (!lastOk) return false;
+  if (firstNamesMatch(ta[0], tb[0])) return true;
+  // Parenthetical nickname on the roster, e.g. "Yogi Garcia" = "Juan Garcia (Yogi)".
+  if (parentheticalNicknames(rawB).some((nick) => firstNamesMatch(ta[0], nick))) return true;
+  if (parentheticalNicknames(rawA).some((nick) => firstNamesMatch(tb[0], nick))) return true;
+  return false;
 }
 
 /** All Vacation-tab names for the Sunday week that contains `date` (both yards). */
@@ -250,7 +288,55 @@ function lastNamesMatch(a: string, b: string): boolean {
 }
 
 function canonicalFirst(token: string): string {
-  return FIRST_NAME_ALIASES[token] ?? token;
+  const canonical = FIRST_NAME_ALIASES[token] ?? token;
+  // Stephen / Steven are the same name ("Steve Miller" = "Stephen Miller").
+  return canonical === "stephen" ? "steven" : canonical;
+}
+
+/**
+ * Vacation-board spellings / nicknames that no general rule can infer, keyed by
+ * rosterNameKey, mapped to the Full Roster driver's rosterNameKey. Confirmed by
+ * Keith (1.1.91). Only the board spelling is rewritten, so a roster driver whose
+ * own name equals a board spelling still wins by exact key in the resolver.
+ */
+const BOARD_NAME_ALIASES: Record<string, string> = {
+  "adam hochsetin": "patrick hochstein",
+  "adam hochstein": "patrick hochstein",
+  "austin baca guzman": "augustin baca guzman",
+  "jay maciel": "jazhiel maciel",
+  "jonathan garcia": "jonaton garcia",
+  "ricky yok": "reaksmey yok",
+  "shakey sinks": "bill sinks",
+  "tino mendoza": "laurentino mendoza",
+  "wojo kubala": "wojciech kubala",
+  "wojo kubla": "wojciech kubala",
+};
+
+/** Parenthetical nicknames, e.g. "Juan Garcia (Yogi)" -> ["yogi"]. Single letters like "(G)" are ignored. */
+function parentheticalNicknames(name: string): string[] {
+  const out: string[] = [];
+  for (const m of name.matchAll(/\(([^)]*)\)/g)) {
+    for (const token of (m[1] ?? "").toLowerCase().split(/[^a-z]+/)) {
+      if (token.length >= 2) out.push(token);
+    }
+  }
+  return out;
+}
+
+/** Hyphenated surname parts: "smith-zook" -> ["smith", "zook"]. */
+function hyphenParts(last: string): string[] {
+  return last.includes("-") ? last.split("-").filter((part) => part.length >= 2) : [];
+}
+
+function lastNamesMatchHyphenPart(a: string, b: string): boolean {
+  // Only when exactly one side is hyphenated, so "Smith-Zook" vs "Smith-Jones" stays distinct.
+  // Only the LAST part counts ("Dave zook" = "David Smith-Zook"); the leading part is often a
+  // shared surname ("David Smith" must not become "David Smith-Zook").
+  const pa = hyphenParts(a);
+  const pb = hyphenParts(b);
+  if (pa.length >= 2 && pb.length === 0) return pa[pa.length - 1] === b;
+  if (pb.length >= 2 && pa.length === 0) return pb[pb.length - 1] === a;
+  return false;
 }
 
 function fuzzyToken(a: string, b: string): boolean {
