@@ -118,12 +118,15 @@ export function DriversProvider({ children }: { children: ReactNode }) {
     if (locked !== current) writeDayStore(locked);
     return locked;
   });
-  const initialManuals = readDriverDaysPayload();
+  const initialManualsRef = useRef<ReturnType<typeof readDriverDaysPayload> | null>(null);
+  if (initialManualsRef.current === null) {
+    initialManualsRef.current = readDriverDaysPayload();
+  }
   const [manualOffs, setManualOffs] = useState<ManualOffsStore>(
-    () => initialManuals.manualOffs,
+    () => initialManualsRef.current!.manualOffs,
   );
-  const deletedRef = useRef<string[]>(initialManuals.manualOffsDeleted);
-  const seenRef = useRef<string[]>(initialManuals.manualOffsSeen);
+  const deletedRef = useRef<string[]>(initialManualsRef.current.manualOffsDeleted);
+  const seenRef = useRef<string[]>(initialManualsRef.current.manualOffsSeen);
   const manualsRef = useRef(manualOffs);
   manualsRef.current = manualOffs;
   const logRowsRef = useRef(logRows);

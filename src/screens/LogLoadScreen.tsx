@@ -87,7 +87,7 @@ export function LogLoadScreen({
   const screenClass = notToday
     ? "screen overlay-screen overlay-not-today log-load-sheet"
     : "screen overlay-screen log-load-sheet";
-  const { saveLoad, loads } = useLoads();
+  const { saveLoads, loads } = useLoads();
   const { store: rosterStore, setDriverAssignedTruck } = useDriverRoster();
   const { store: goneStore } = useDriverGone();
   const goneEntries = useMemo(() => Object.values(goneStore.entries), [goneStore]);
@@ -257,13 +257,15 @@ export function LogLoadScreen({
 
     let lastId = "";
     let batchIndex = 0;
+    const batch: Load[] = [];
     for (const unit of trucks) {
+      const driverName = snapshotDriverNameForTruck(rosterStore, unit);
       for (let i = 0; i < qty; i++) {
         const createdAt = batchCreatedAt(now, batchIndex);
         batchIndex += 1;
         const id = newLoadId();
         lastId = id;
-        saveLoad({
+        batch.push({
           id,
           truck: unit,
           pickup,
@@ -273,10 +275,11 @@ export function LogLoadScreen({
           stationId: form.stationId,
           date: targetDate,
           updatedAt: createdAt,
-          driverName: snapshotDriverNameForTruck(rosterStore, unit),
+          driverName,
         });
       }
     }
+    saveLoads(batch);
 
     // Dismiss immediately — specialty cloud deletes must not block the log screen.
     setDuplicate(null);

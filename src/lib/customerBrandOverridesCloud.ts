@@ -69,7 +69,7 @@ export async function pushCustomerBrandOverridesIfLocalNewer(
     return;
   }
   const remoteAt = (data as { updated_at?: string } | null)?.updated_at ?? "";
-  if (remoteAt && !newer(stamp, remoteAt) && remoteAt !== stamp) return;
+  if (remoteAt && !newer(stamp, remoteAt)) return;
   const { error: upsertError } = await supabase
     .from(CUSTOMER_BRAND_OVERRIDES_TABLE)
     .upsert({

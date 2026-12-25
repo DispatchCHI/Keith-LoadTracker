@@ -95,7 +95,7 @@ export async function pushCustomNamesIfLocalNewer(
     return;
   }
   const remoteAt = (data as { updated_at?: string } | null)?.updated_at ?? "";
-  if (remoteAt && !newer(localAt, remoteAt) && remoteAt !== localAt) return;
+  if (remoteAt && !newer(localAt, remoteAt)) return;
   const { error: upsertError } = await supabase.from(SPECIALTY_CUSTOM_NAMES_TABLE).upsert({
     id: SPECIALTY_CUSTOM_NAMES_ROW_ID,
     names: local,
