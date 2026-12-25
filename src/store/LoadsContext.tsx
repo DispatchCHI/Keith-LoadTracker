@@ -48,6 +48,7 @@ import {
   dropImplicitDeletes,
   enqueueDelete,
   enqueueUpsert,
+  enqueueUpserts,
   isExplicitDeleteOp,
   pendingIds,
   QUEUE_KEY,
@@ -99,6 +100,7 @@ type LoadsContextValue = {
   loads: Load[];
   loadsOn: (date: string) => Load[];
   saveLoad: (load: Load) => void;
+  saveLoads: (loads: Load[]) => void;
   deleteLoad: (id: string) => void;
   clearSampleLoads: () => void;
   hasSampleLoads: boolean;
@@ -557,6 +559,22 @@ export function LoadsProvider({ children }: { children: ReactNode }) {
         return;
       }
       const remote = (data as LoadRow[]).map(rowToLoad);
+      if (!fullReconcile && remote.length === 0 && loadStorageHealthy()) {
+        const pending = dropImplicitDeletes();
+        setQueuedCount(pending.length);
+        writeLastSuccessfulSyncAt(refreshStartedAt);
+        lastSuccessfulSyncAtRef.current = refreshStartedAt;
+        if (!isNetworkSyncBackoffActive()) {
+          await flushQueue();
+        } else {
+          const queued = pending.length;
+          const message =
+            hugeQueueMessage(queued) ??
+            "Cloud unreachable — backing off before retrying sync";
+          applyQueueStatus(queued, queued > 0, message);
+        }
+        return;
+      }
       const cache = readCloudCache();
       const local = readStore();
       // Drop leftover auto-prune deletes before merge so they cannot hide
@@ -770,24 +788,37 @@ export function LoadsProvider({ children }: { children: ReactNode }) {
     };
   }, [cloud, configured, flushQueue, persistCloudCache, refreshFromCloud]);
 
-  const saveLoad = useCallback(
-    (load: Load) => {
-      const stamped: Load = {
+  const saveLoads = useCallback(
+    (batch: Load[]) => {
+      if (batch.length === 0) return;
+      const now = new Date().toISOString();
+      const stamped: Load[] = batch.map((load) => ({
         ...load,
         seeded: false,
-        updatedAt: new Date().toISOString(),
+        updatedAt: now,
         createdBy: load.createdBy ?? user?.id,
         displayName: load.displayName ?? (cloud ? displayName : undefined),
-      };
+      }));
+      let next = storeRef.current;
+      for (const item of stamped) {
+        next = upsertLoadIntoRef(storeRef, item);
+      }
       if (cloud) {
-        persistCloudCache(upsertLoadIntoRef(storeRef, stamped));
-        setQueuedCount(enqueueUpsert(stamped).length);
+        persistCloudCache(next);
+        setQueuedCount(enqueueUpserts(stamped).length);
         void flushQueue();
         return;
       }
-      persistLocal(upsertLoadIntoRef(storeRef, stamped));
+      persistLocal(next);
     },
     [cloud, displayName, flushQueue, persistCloudCache, persistLocal, user?.id],
+  );
+
+  const saveLoad = useCallback(
+    (load: Load) => {
+      saveLoads([load]);
+    },
+    [saveLoads],
   );
 
   const deleteLoad = useCallback(
@@ -852,29 +883,47 @@ export function LoadsProvider({ children }: { children: ReactNode }) {
     ).length;
   }, [cloud, store]);
 
-  const value = useMemo<LoadsContextValue>(() => {
-    const loads = sortLoads(allLoads(store));
-    return {
-      loads,
-      loadsOn: (date: string) => sortLoads(loadsForDate(store, date)),
+  const sortedLoads = useMemo(() => sortLoads(allLoads(store)), [store]);
+  const loadsOn = useCallback(
+    (date: string) => sortLoads(loadsForDate(store, date)),
+    [store],
+  );
+  const findById = useCallback(
+    (id: string) => sortedLoads.find((load) => load.id === id),
+    [sortedLoads],
+  );
+  const hasSampleLoads = useMemo(
+    () => !cloud && sortedLoads.some((load) => load.seeded),
+    [cloud, sortedLoads],
+  );
+  const exportCsv = useCallback(
+    (date: string) => {
+      const dayLoads = sortLoads(loadsForDate(store, date));
+      const csv = loadsToCsv(dayLoads);
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `load-tracker-${date}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    },
+    [store],
+  );
+
+  const value = useMemo<LoadsContextValue>(
+    () => ({
+      loads: sortedLoads,
+      loadsOn,
       saveLoad,
+      saveLoads,
       deleteLoad,
       clearSampleLoads,
-      hasSampleLoads: !cloud && loads.some((load) => load.seeded),
-      exportCsv: (date: string) => {
-        const dayLoads = sortLoads(loadsForDate(store, date));
-        const csv = loadsToCsv(dayLoads);
-        const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `load-tracker-${date}.csv`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(url);
-      },
-      findById: (id: string) => allLoads(store).find((load) => load.id === id),
+      hasSampleLoads,
+      exportCsv,
+      findById,
       syncStatus: cloud ? syncStatus : "local",
       queuedCount,
       lastSyncError,
@@ -882,21 +931,27 @@ export function LoadsProvider({ children }: { children: ReactNode }) {
       uploadLocalLoads,
       pushAllLoadsToCloud,
       flushPendingQueue,
-    };
-  }, [
-    clearSampleLoads,
-    cloud,
-    deleteLoad,
-    flushPendingQueue,
-    localPendingCount,
-    pushAllLoadsToCloud,
-    queuedCount,
-    lastSyncError,
-    saveLoad,
-    store,
-    syncStatus,
-    uploadLocalLoads,
-  ]);
+    }),
+    [
+      clearSampleLoads,
+      cloud,
+      deleteLoad,
+      exportCsv,
+      findById,
+      flushPendingQueue,
+      hasSampleLoads,
+      lastSyncError,
+      loadsOn,
+      localPendingCount,
+      pushAllLoadsToCloud,
+      queuedCount,
+      saveLoad,
+      saveLoads,
+      sortedLoads,
+      syncStatus,
+      uploadLocalLoads,
+    ],
+  );
 
   return <LoadsContext.Provider value={value}>{children}</LoadsContext.Provider>;
 }

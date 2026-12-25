@@ -1,5 +1,9 @@
 import type { Load } from "../types";
 
+function compareStrings(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 /**
  * Today / Totals / Search feed order: first dispatched first.
  * Uses createdAt only — cloud upserts bump updatedAt and must not reshuffle the list.
@@ -7,17 +11,17 @@ import type { Load } from "../types";
  */
 export function sortLoads(loads: Load[]): Load[] {
   return [...loads].sort((a, b) => {
-    const byCreated = a.createdAt.localeCompare(b.createdAt);
+    const byCreated = compareStrings(a.createdAt, b.createdAt);
     if (byCreated !== 0) return byCreated;
-    return a.id.localeCompare(b.id);
+    return compareStrings(a.id, b.id);
   });
 }
 
 /** Today Day loads under Specialty: most recently logged first. */
 export function sortLoadsNewestFirst(loads: Load[]): Load[] {
   return [...loads].sort((a, b) => {
-    const byCreated = b.createdAt.localeCompare(a.createdAt);
+    const byCreated = compareStrings(b.createdAt, a.createdAt);
     if (byCreated !== 0) return byCreated;
-    return b.id.localeCompare(a.id);
+    return compareStrings(b.id, a.id);
   });
 }

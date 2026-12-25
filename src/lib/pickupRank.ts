@@ -100,17 +100,33 @@ export function countPickupsByPlaceName(
     const day = String(d.getDate()).padStart(2, "0");
     return `${y}-${m}-${day}`;
   })();
+  const yearStart = asOf.slice(0, 4) + "-01-01";
+  const stationKeyCache = new Map<string, string | null>();
+  const pickupKeyCache = new Map<string, string>();
   const counts = new Map<string, number>();
   for (const load of loads) {
-    const label =
-      (load.stationId && load.stationId !== CUSTOM_ID
-        ? getStation(load.stationId)?.name
-        : null) ?? load.pickup;
-    const key = normalizePlaceName(label);
-    if (!key) continue;
-    const weight =
-      !load.date || load.date >= cutoff ? 3 : load.date >= asOf.slice(0, 4) + "-01-01" ? 1 : 0;
+    const date = load.date;
+    const weight = !date || date >= cutoff ? 3 : date >= yearStart ? 1 : 0;
     if (!weight) continue;
+    let key: string | null = null;
+    if (load.stationId && load.stationId !== CUSTOM_ID) {
+      key = stationKeyCache.get(load.stationId) ?? null;
+      if (key === null && !stationKeyCache.has(load.stationId)) {
+        const stationName = getStation(load.stationId)?.name;
+        key = stationName ? normalizePlaceName(stationName) : null;
+        stationKeyCache.set(load.stationId, key);
+      }
+    }
+    if (!key) {
+      const raw = load.pickup;
+      let cached = pickupKeyCache.get(raw);
+      if (cached === undefined) {
+        cached = normalizePlaceName(raw);
+        pickupKeyCache.set(raw, cached);
+      }
+      key = cached;
+    }
+    if (!key) continue;
     counts.set(key, (counts.get(key) ?? 0) + weight);
   }
   return counts;

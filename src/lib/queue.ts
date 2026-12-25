@@ -44,6 +44,43 @@ export function writeQueue(ops: QueueOp[]): void {
   localStorage.setItem(QUEUE_KEY, JSON.stringify(ops));
 }
 
+export function enqueueUpserts(loads: readonly Load[]): QueueOp[] {
+  if (loads.length === 0) return readQueue();
+  if (loads.length === 1) return enqueueUpsert(loads[0]!);
+  const ops = readQueue();
+  const byId = new Map<string, Load>();
+  for (const load of loads) byId.set(load.id, load);
+  const now = new Date().toISOString();
+  const replaced = new Set<string>();
+  const next: QueueOp[] = [];
+  for (const op of ops) {
+    if (op.kind === "delete" && byId.has(op.loadId)) continue;
+    if (op.kind === "upsert" && byId.has(op.load.id)) {
+      if (replaced.has(op.load.id)) continue;
+      replaced.add(op.load.id);
+      next.push({
+        opId: op.opId,
+        kind: "upsert",
+        load: byId.get(op.load.id)!,
+        queuedAt: op.queuedAt,
+      });
+      continue;
+    }
+    next.push(op);
+  }
+  for (const [id, load] of byId) {
+    if (replaced.has(id)) continue;
+    next.push({
+      opId: crypto.randomUUID(),
+      kind: "upsert",
+      load,
+      queuedAt: now,
+    });
+  }
+  writeQueue(next);
+  return next;
+}
+
 export function enqueueUpsert(load: Load): QueueOp[] {
   const ops = readQueue();
   const existing = ops.find((op) => op.kind === "upsert" && op.load.id === load.id);
