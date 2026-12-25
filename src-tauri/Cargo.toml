@@ -1,6 +1,6 @@
 [package]
 name = "load-tracker"
-version = "1.1.91"
+version = "1.1.92"
 description = "CHItrader Load Tracker desktop shell"
 authors = ["CHItrader"]
 edition = "2021"
