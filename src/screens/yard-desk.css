@@ -704,6 +704,10 @@
   text-align: right;
 }
 
+.yard-site-num.is-zero {
+  color: #dc2626;
+}
+
 .yard-site-num.full {
   background: var(--trash-only-bg, #d6e8fb);
   border-radius: 2px;
@@ -1479,6 +1483,6 @@ button.yard-specialty-head:focus-visible {
 .recent-loads-list li:last-child .recent-load { border-bottom: 0; }
 .rl-time { grid-area: time; color: var(--muted, #64748b); font-variant-numeric: tabular-nums; }
 .rl-truck { grid-area: truck; font-weight: 750; }
-.rl-driver { grid-area: driver; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-driver { grid-area: driver; font-weight: 750; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rl-route { grid-area: route; color: var(--muted, #64748b); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rl-com { grid-area: com; font-size: 10px; color: var(--muted, #64748b); }

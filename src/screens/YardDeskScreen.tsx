@@ -433,8 +433,8 @@ function TransferStations({
                   {row.label}
                   {row.custom ? <em className="yard-custom">Custom</em> : null}
                 </span>
-                <span className={numClass}>{row.trashCount}</span>
-                <span className={numClass}>{row.count}</span>
+                <span className={row.trashCount === 0 ? `${numClass} is-zero` : numClass}>{row.trashCount}</span>
+                <span className={row.count === 0 ? `${numClass} is-zero` : numClass}>{row.count}</span>
               </button>
             );
           })}
