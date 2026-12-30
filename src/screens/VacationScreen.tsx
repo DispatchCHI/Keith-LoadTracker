@@ -506,7 +506,6 @@ export function VacationScreen() {
                   className={selected ? "vac-yard-btn is-active" : "vac-yard-btn"}
                   onClick={() => {
                     setYard(item);
-                    setYear(2026);
                     setAddingWeek(null);
                     setEditingWeek(null);
                     setDaysEdit(null);
