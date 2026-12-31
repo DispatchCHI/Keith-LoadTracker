@@ -35,6 +35,7 @@ import {
   rankCommodities,
   rankDestinations,
   rankPickups,
+  withTransferStationTires,
   type RankRow,
 } from "../lib/totals";
 import { customerNames } from "../lib/customerLanes";
@@ -124,7 +125,7 @@ export function YardDeskScreen({
   }, [loads, date, totalsOn]);
 
   const byPickup = useMemo(
-    () => sortPickupsFixedOrder(rankPickups(dayLoads, knownCustomers)),
+    () => sortPickupsFixedOrder(withTransferStationTires(rankPickups(dayLoads, knownCustomers), dayLoads)),
     [dayLoads, knownCustomers],
   );
   const byDestination = useMemo(() => rankDestinations(dayLoads), [dayLoads]);
