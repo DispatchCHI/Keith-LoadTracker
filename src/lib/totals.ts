@@ -259,6 +259,27 @@ export function mswRowNumbers(loads: readonly Load[]): Array<number | null> {
   });
 }
 
+/** Today transfer station tallies only: tires count like MSW/trash, with the same lane exclusions. */
+export function withTransferStationTires(rows: RankRow[], loads: readonly Load[]): RankRow[] {
+  const tires = new Map<string, number>();
+  for (const load of loads) {
+    if (
+      tallyLabel(load.commodity) === "TIRES" &&
+      !isVanDrunenPickup(load) &&
+      !isGraysLakeRecycleLane(load)
+    ) {
+      const key = load.pickup.trim() || "—";
+      tires.set(key, (tires.get(key) ?? 0) + 1);
+    }
+  }
+  if (tires.size === 0) return rows;
+  return rows.map((row) =>
+    tires.has(row.key)
+      ? { ...row, trashCount: row.trashCount + tires.get(row.key)! }
+      : row,
+  );
+}
+
 export function countTrashLoads(loads: Load[]): number {
   return loads.filter(isTrashLoad).length;
 }
