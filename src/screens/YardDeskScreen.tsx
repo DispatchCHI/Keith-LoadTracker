@@ -570,7 +570,10 @@ function RankLoads({
   if (loads.length === 0) {
     return <p className="yard-empty">No loads in this group.</p>;
   }
-  const mswNumbers = mswRowNumbers(loads);
+  // Transfer station lists (checkoff) number every load, oldest at the bottom.
+  const mswNumbers = checkoff
+    ? loads.map((_, index) => loads.length - index)
+    : mswRowNumbers(loads);
   return (
     <div className="feed yard-load-feed">
       {checkoff ? (
